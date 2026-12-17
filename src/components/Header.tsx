@@ -8,6 +8,7 @@ import {
   LogOut,
   Database,
   Pencil,
+  KeyRound,
 } from "lucide-react";
 import { SiteContent, SiteEditorTab, TabKey } from "../types";
 
@@ -98,6 +99,15 @@ export const Header: React.FC<HeaderProps> = ({
               >
                 <Pencil className="w-3 h-3" />
                 <span>{isEditMode ? "Đang bật sửa trang" : "Sửa toàn trang"}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={onOpenAuth}
+                className="inline-flex items-center gap-1.5 text-[#1C1B19] hover:text-[#8A6B49] transition-colors whitespace-nowrap cursor-pointer py-1"
+              >
+                <KeyRound className="w-3 h-3" />
+                <span>Mật khẩu Admin</span>
               </button>
 
               {canSeedCloud && (

@@ -196,7 +196,15 @@ export default function App() {
           return;
         }
         setIsEditMode(true);
-        showToast("Đã đăng nhập quyền Admin bằng tài khoản Google.");
+        const hasPassword = result.user.providerData?.some(
+          (p) => p.providerId === "password"
+        );
+        if (!hasPassword) {
+          setIsAuthOpen(true);
+          showToast("Đã đăng nhập Google Admin. Bạn có thể đặt mật khẩu cho tài khoản admin ngay.");
+        } else {
+          showToast("Đã đăng nhập quyền Admin bằng tài khoản Google.");
+        }
       })
       .catch((err: unknown) => {
         const msg = err instanceof Error ? err.message : "";

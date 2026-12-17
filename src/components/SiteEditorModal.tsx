@@ -1,0 +1,616 @@
+import React, { useEffect, useRef, useState } from "react";
+import {
+  X,
+  Save,
+  Loader2,
+  Upload,
+  RotateCcw,
+  Plus,
+  Trash2,
+  AlertCircle,
+  Cloud,
+} from "lucide-react";
+import { DEFAULT_SITE_CONTENT } from "../data/samplePosts";
+import { SiteContent, SiteEditorTab } from "../types";
+import { compressImageToJpeg } from "../utils/imageProcessor";
+import { uploadHeroImageToStorage } from "../services/momentService";
+
+interface SiteEditorModalProps {
+  isOpen: boolean;
+  initialTab: SiteEditorTab;
+  siteContent: SiteContent;
+  firebaseUid: string | null;
+  onClose: () => void;
+  onOpenAuth: () => void;
+  onSaveSiteContent: (content: SiteContent) => Promise<void>;
+}
+
+const TABS: { key: SiteEditorTab; label: string }[] = [
+  { key: "brand", label: "Đầu trang" },
+  { key: "hero", label: "Ảnh bìa Hero" },
+  { key: "sections", label: "Các mục & Dải chữ" },
+  { key: "footer", label: "Chân trang" },
+];
+
+export const SiteEditorModal: React.FC<SiteEditorModalProps> = ({
+  isOpen,
+  initialTab,
+  siteContent,
+  firebaseUid,
+  onClose,
+  onOpenAuth,
+  onSaveSiteContent,
+}) => {
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [activeTab, setActiveTab] = useState<SiteEditorTab>(initialTab);
+  const [draft, setDraft] = useState<SiteContent>(siteContent);
+  const [pendingHeroDataUrl, setPendingHeroDataUrl] = useState<string | null>(
+    null
+  );
+  const [isCompressingHero, setIsCompressingHero] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
+  const [errorMsg, setErrorMsg] = useState("");
+
+  useEffect(() => {
+    if (!isOpen) return;
+    setActiveTab(initialTab);
+    setDraft(siteContent);
+    setPendingHeroDataUrl(null);
+    setErrorMsg("");
+  }, [isOpen, initialTab, siteContent]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    document.body.style.overflow = "hidden";
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.body.style.overflow = "";
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [isOpen, onClose]);
+
+  if (!isOpen) return null;
+
+  const handleHeroFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    if (!file.type.startsWith("image/")) {
+      setErrorMsg("Vui lòng chọn tệp hình ảnh hợp lệ.");
+      return;
+    }
+
+    setErrorMsg("");
+    setIsCompressingHero(true);
+    try {
+      const compressed = await compressImageToJpeg(file, 1600, 0.84);
+      setPendingHeroDataUrl(compressed.dataUrl);
+    } catch (err: unknown) {
+      setErrorMsg(
+        err instanceof Error ? err.message : "Không thể xử lý ảnh bìa."
+      );
+    } finally {
+      setIsCompressingHero(false);
+    }
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!firebaseUid) {
+      setErrorMsg(
+        "Cần kết nối Google Firebase Cloud trong phần Đăng nhập để lưu nội dung toàn trang lên Firestore."
+      );
+      return;
+    }
+
+    setIsSaving(true);
+    setErrorMsg("");
+
+    try {
+      let nextHeroUrl = draft.heroImageUrl;
+      if (pendingHeroDataUrl) {
+        nextHeroUrl = await uploadHeroImageToStorage(
+          pendingHeroDataUrl,
+          firebaseUid
+        );
+      }
+
+      await onSaveSiteContent({
+        ...draft,
+        heroImageUrl: nextHeroUrl,
+      });
+      onClose();
+    } catch (err: unknown) {
+      setErrorMsg(
+        err instanceof Error
+          ? err.message
+          : "Không thể lưu nội dung trang lên Firestore."
+      );
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const updateMarqueeItem = (idx: number, val: string) => {
+    setDraft((prev) => {
+      const next = [...prev.marqueeItems];
+      next[idx] = val;
+      return { ...prev, marqueeItems: next };
+    });
+  };
+
+  const addMarqueeItem = () => {
+    if (draft.marqueeItems.length >= 6) return;
+    setDraft((prev) => ({
+      ...prev,
+      marqueeItems: [...prev.marqueeItems, "Khoảnh khắc mới"],
+    }));
+  };
+
+  const removeMarqueeItem = (idx: number) => {
+    if (draft.marqueeItems.length <= 1) return;
+    setDraft((prev) => ({
+      ...prev,
+      marqueeItems: prev.marqueeItems.filter((_, i) => i !== idx),
+    }));
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 bg-[#1C1B19]/65 backdrop-blur-xs flex items-end sm:items-center justify-center sm:p-6"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="site-editor-title"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div className="lumina-modal-panel w-full max-w-3xl max-h-[94vh] bg-white border border-[#E2DDD5] flex flex-col overflow-hidden">
+        {/* Header */}
+        <div className="px-5 sm:px-7 py-4 border-b border-[#E2DDD5] bg-[#FAF9F6] flex items-center justify-between gap-4">
+          <div>
+            <p className="text-[10px] tracking-[0.18em] uppercase text-[#8C8275]">
+              Biên tập toàn trang · Firestore Sync
+            </p>
+            <h2
+              id="site-editor-title"
+              className="font-serif text-[26px] sm:text-[30px] text-[#1C1B19] leading-tight font-normal"
+            >
+              Chỉnh sửa nội dung trang web
+            </h2>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Đóng trình sửa nội dung"
+            className="min-h-[44px] min-w-[44px] flex items-center justify-center text-[#8C8275] hover:text-[#1C1B19] cursor-pointer"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        {/* Navigation Tabs */}
+        <div className="px-5 sm:px-7 border-b border-[#E2DDD5] bg-white flex items-center gap-4 overflow-x-auto">
+          {TABS.map((t) => {
+            const active = activeTab === t.key;
+            return (
+              <button
+                key={t.key}
+                type="button"
+                onClick={() => setActiveTab(t.key)}
+                className={`min-h-[44px] px-1 text-[11px] font-medium tracking-[0.15em] uppercase whitespace-nowrap border-b-2 transition-colors cursor-pointer ${
+                  active
+                    ? "border-[#8A6B49] text-[#1C1B19]"
+                    : "border-transparent text-[#8C8275] hover:text-[#1C1B19]"
+                }`}
+              >
+                {t.label}
+              </button>
+            );
+          })}
+        </div>
+
+        <form
+          onSubmit={handleSubmit}
+          className="flex-1 overflow-y-auto p-5 sm:p-7 space-y-5 pb-safe"
+        >
+          {!firebaseUid && (
+            <div className="border border-[#8A6B49]/50 bg-[#FAF9F6] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-[13px] text-[#1C1B19]">
+              <div className="flex items-start gap-2.5">
+                <Cloud className="w-4 h-4 text-[#8A6B49] shrink-0 mt-0.5" />
+                <span>
+                  Kết nối phiên <strong>Firebase Cloud</strong> để lưu thay đổi toàn trang cho
+                  tất cả người xem.
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={onOpenAuth}
+                className="min-h-[40px] px-4 bg-[#8A6B49] hover:bg-[#73583B] text-white text-[11px] tracking-[0.14em] uppercase whitespace-nowrap cursor-pointer"
+              >
+                Kết nối ngay
+              </button>
+            </div>
+          )}
+
+          {activeTab === "brand" && (
+            <div className="space-y-4">
+              <div>
+                <label className="block text-[10px] tracking-[0.16em] uppercase text-[#8C8275] mb-1.5">
+                  Tên thương hiệu (Logo Header &amp; Footer)
+                </label>
+                <input
+                  type="text"
+                  required
+                  maxLength={60}
+                  value={draft.brandName}
+                  onChange={(e) =>
+                    setDraft((p) => ({ ...p, brandName: e.target.value }))
+                  }
+                  className="w-full min-h-[44px] px-3.5 border border-[#E2DDD5] bg-[#FAF9F6] font-serif text-[22px] text-[#1C1B19] focus:outline-none focus:border-[#8A6B49]"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[10px] tracking-[0.16em] uppercase text-[#8C8275] mb-1.5">
+                  Dòng mô tả thanh tiện ích trên cùng
+                </label>
+                <input
+                  type="text"
+                  required
+                  maxLength={160}
+                  value={draft.utilityBarText}
+                  onChange={(e) =>
+                    setDraft((p) => ({ ...p, utilityBarText: e.target.value }))
+                  }
+                  className="w-full min-h-[44px] px-3.5 border border-[#E2DDD5] bg-[#FAF9F6] text-[13px] text-[#1C1B19] focus:outline-none focus:border-[#8A6B49]"
+                />
+              </div>
+            </div>
+          )}
+
+          {activeTab === "hero" && (
+            <div className="space-y-4">
+              <input
+                ref={fileRef}
+                type="file"
+                accept="image/*"
+                onChange={handleHeroFile}
+                className="hidden"
+              />
+
+              <div className="border border-[#E2DDD5] bg-[#FAF9F6] p-4 space-y-3">
+                <div className="flex items-center justify-between gap-3">
+                  <span className="text-[10px] tracking-[0.16em] uppercase text-[#8C8275]">
+                    Ảnh bìa Hero tràn viền
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => fileRef.current?.click()}
+                    disabled={isCompressingHero}
+                    className="min-h-[40px] px-4 bg-[#1C1B19] hover:bg-[#8A6B49] text-white text-[11px] tracking-[0.14em] uppercase inline-flex items-center gap-2 transition-colors cursor-pointer"
+                  >
+                    {isCompressingHero ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <Upload className="w-3.5 h-3.5" />
+                    )}
+                    <span>Tải ảnh bìa mới</span>
+                  </button>
+                </div>
+
+                <div className="aspect-[16/7] w-full bg-[#ECE8E0] overflow-hidden border border-[#E2DDD5]">
+                  <img
+                    src={pendingHeroDataUrl || draft.heroImageUrl}
+                    alt="Xem trước ảnh bìa Hero"
+                    className="w-full h-full object-cover"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-[10px] tracking-[0.16em] uppercase text-[#8C8275] mb-1.5">
+                  Nhãn dẫn đầu (Kicker)
+                </label>
+                <input
+                  type="text"
+                  required
+                  maxLength={160}
+                  value={draft.heroKicker}
+                  onChange={(e) =>
+                    setDraft((p) => ({ ...p, heroKicker: e.target.value }))
+                  }
+                  className="w-full min-h-[44px] px-3.5 border border-[#E2DDD5] bg-[#FAF9F6] text-[13px] text-[#1C1B19] focus:outline-none focus:border-[#8A6B49]"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[10px] tracking-[0.16em] uppercase text-[#8C8275] mb-1.5">
+                  Tiêu đề lớn (Headline)
+                </label>
+                <textarea
+                  rows={2}
+                  required
+                  maxLength={240}
+                  value={draft.heroTitle}
+                  onChange={(e) =>
+                    setDraft((p) => ({ ...p, heroTitle: e.target.value }))
+                  }
+                  className="w-full p-3.5 border border-[#E2DDD5] bg-[#FAF9F6] font-serif text-[22px] text-[#1C1B19] focus:outline-none focus:border-[#8A6B49]"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[10px] tracking-[0.16em] uppercase text-[#8C8275] mb-1.5">
+                  Đoạn giới thiệu Hero
+                </label>
+                <textarea
+                  rows={3}
+                  required
+                  maxLength={500}
+                  value={draft.heroDescription}
+                  onChange={(e) =>
+                    setDraft((p) => ({ ...p, heroDescription: e.target.value }))
+                  }
+                  className="w-full p-3.5 border border-[#E2DDD5] bg-[#FAF9F6] text-[14px] leading-relaxed text-[#1C1B19] focus:outline-none focus:border-[#8A6B49]"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[10px] tracking-[0.16em] uppercase text-[#8C8275] mb-1.5">
+                  Nhãn nút xem nhật ký
+                </label>
+                <input
+                  type="text"
+                  required
+                  maxLength={60}
+                  value={draft.heroSecondaryCta}
+                  onChange={(e) =>
+                    setDraft((p) => ({
+                      ...p,
+                      heroSecondaryCta: e.target.value,
+                    }))
+                  }
+                  className="w-full min-h-[44px] px-3.5 border border-[#E2DDD5] bg-[#FAF9F6] text-[13px] text-[#1C1B19] focus:outline-none focus:border-[#8A6B49]"
+                />
+              </div>
+            </div>
+          )}
+
+          {activeTab === "sections" && (
+            <div className="space-y-6">
+              {/* Marquee Ribbon Items */}
+              <div className="space-y-2.5 border-b border-[#E2DDD5] pb-5">
+                <div className="flex items-center justify-between gap-3">
+                  <span className="text-[10px] tracking-[0.16em] uppercase text-[#8C8275]">
+                    Dải chữ chạy ngang dưới ảnh bìa (tối đa 6 mục)
+                  </span>
+                  {draft.marqueeItems.length < 6 && (
+                    <button
+                      type="button"
+                      onClick={addMarqueeItem}
+                      className="min-h-[36px] px-3 border border-[#E2DDD5] hover:border-[#8A6B49] text-[11px] uppercase tracking-[0.12em] inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>Thêm dòng</span>
+                    </button>
+                  )}
+                </div>
+
+                <div className="space-y-2">
+                  {draft.marqueeItems.map((item, idx) => (
+                    <div key={idx} className="flex items-center gap-2">
+                      <input
+                        type="text"
+                        required
+                        maxLength={100}
+                        value={item}
+                        onChange={(e) => updateMarqueeItem(idx, e.target.value)}
+                        className="flex-1 min-h-[44px] px-3.5 border border-[#E2DDD5] bg-[#FAF9F6] text-[13px] text-[#1C1B19] focus:outline-none focus:border-[#8A6B49]"
+                      />
+                      {draft.marqueeItems.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={() => removeMarqueeItem(idx)}
+                          aria-label="Xóa dòng chữ chạy"
+                          className="min-h-[44px] min-w-[44px] border border-[#E2DDD5] hover:border-[#8B2E2E] text-[#8C8275] hover:text-[#8B2E2E] flex items-center justify-center cursor-pointer"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* Feed Section Headings */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-[10px] tracking-[0.16em] uppercase text-[#8C8275] mb-1.5">
+                    Nhãn phụ mục Bảng tin
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    maxLength={120}
+                    value={draft.feedKicker}
+                    onChange={(e) =>
+                      setDraft((p) => ({ ...p, feedKicker: e.target.value }))
+                    }
+                    className="w-full min-h-[44px] px-3.5 border border-[#E2DDD5] bg-[#FAF9F6] text-[13px] text-[#1C1B19] focus:outline-none focus:border-[#8A6B49]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] tracking-[0.16em] uppercase text-[#8C8275] mb-1.5">
+                    Tiêu đề mục Bảng tin
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    maxLength={160}
+                    value={draft.feedTitle}
+                    onChange={(e) =>
+                      setDraft((p) => ({ ...p, feedTitle: e.target.value }))
+                    }
+                    className="w-full min-h-[44px] px-3.5 border border-[#E2DDD5] bg-[#FAF9F6] font-serif text-[20px] text-[#1C1B19] focus:outline-none focus:border-[#8A6B49]"
+                  />
+                </div>
+              </div>
+
+              {/* Gallery Section Headings */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-[10px] tracking-[0.16em] uppercase text-[#8C8275] mb-1.5">
+                    Nhãn phụ mục Bộ sưu tập
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    maxLength={120}
+                    value={draft.galleryKicker}
+                    onChange={(e) =>
+                      setDraft((p) => ({ ...p, galleryKicker: e.target.value }))
+                    }
+                    className="w-full min-h-[44px] px-3.5 border border-[#E2DDD5] bg-[#FAF9F6] text-[13px] text-[#1C1B19] focus:outline-none focus:border-[#8A6B49]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] tracking-[0.16em] uppercase text-[#8C8275] mb-1.5">
+                    Tiêu đề mục Bộ sưu tập
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    maxLength={160}
+                    value={draft.galleryTitle}
+                    onChange={(e) =>
+                      setDraft((p) => ({ ...p, galleryTitle: e.target.value }))
+                    }
+                    className="w-full min-h-[44px] px-3.5 border border-[#E2DDD5] bg-[#FAF9F6] font-serif text-[20px] text-[#1C1B19] focus:outline-none focus:border-[#8A6B49]"
+                  />
+                </div>
+              </div>
+
+              {/* Stats Section Headings */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-[10px] tracking-[0.16em] uppercase text-[#8C8275] mb-1.5">
+                    Nhãn phụ mục Thống kê
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    maxLength={120}
+                    value={draft.statsKicker}
+                    onChange={(e) =>
+                      setDraft((p) => ({ ...p, statsKicker: e.target.value }))
+                    }
+                    className="w-full min-h-[44px] px-3.5 border border-[#E2DDD5] bg-[#FAF9F6] text-[13px] text-[#1C1B19] focus:outline-none focus:border-[#8A6B49]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] tracking-[0.16em] uppercase text-[#8C8275] mb-1.5">
+                    Tiêu đề mục Thống kê
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    maxLength={160}
+                    value={draft.statsTitle}
+                    onChange={(e) =>
+                      setDraft((p) => ({ ...p, statsTitle: e.target.value }))
+                    }
+                    className="w-full min-h-[44px] px-3.5 border border-[#E2DDD5] bg-[#FAF9F6] font-serif text-[20px] text-[#1C1B19] focus:outline-none focus:border-[#8A6B49]"
+                  />
+                </div>
+              </div>
+            </div>
+          )}
+
+          {activeTab === "footer" && (
+            <div className="space-y-4">
+              <div>
+                <label className="block text-[10px] tracking-[0.16em] uppercase text-[#8C8275] mb-1.5">
+                  Dòng giới thiệu bên cạnh tên thương hiệu (Footer trái)
+                </label>
+                <input
+                  type="text"
+                  required
+                  maxLength={160}
+                  value={draft.footerTagline}
+                  onChange={(e) =>
+                    setDraft((p) => ({ ...p, footerTagline: e.target.value }))
+                  }
+                  className="w-full min-h-[44px] px-3.5 border border-[#E2DDD5] bg-[#FAF9F6] text-[13px] text-[#1C1B19] focus:outline-none focus:border-[#8A6B49]"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[10px] tracking-[0.16em] uppercase text-[#8C8275] mb-1.5">
+                  Ghi chú chân trang (Footer phải)
+                </label>
+                <input
+                  type="text"
+                  required
+                  maxLength={240}
+                  value={draft.footerNote}
+                  onChange={(e) =>
+                    setDraft((p) => ({ ...p, footerNote: e.target.value }))
+                  }
+                  className="w-full min-h-[44px] px-3.5 border border-[#E2DDD5] bg-[#FAF9F6] text-[13px] text-[#1C1B19] focus:outline-none focus:border-[#8A6B49]"
+                />
+              </div>
+            </div>
+          )}
+
+          {errorMsg && (
+            <div className="border border-[#8B2E2E]/40 bg-[#FAF9F6] p-3.5 flex items-start gap-2.5 text-[13px] text-[#8B2E2E]">
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+              <span>{errorMsg}</span>
+            </div>
+          )}
+
+          {/* Footer Controls */}
+          <div className="pt-4 border-t border-[#E2DDD5] flex flex-wrap items-center justify-between gap-3">
+            <button
+              type="button"
+              onClick={() => {
+                setDraft(DEFAULT_SITE_CONTENT);
+                setPendingHeroDataUrl(null);
+              }}
+              className="min-h-[44px] px-4 border border-[#E2DDD5] text-[#8C8275] hover:text-[#1C1B19] hover:border-[#1C1B19] text-[11px] font-medium tracking-[0.14em] uppercase inline-flex items-center gap-2 transition-colors cursor-pointer"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span>Khôi phục mặc định</span>
+            </button>
+
+            <div className="flex items-center gap-3">
+              <button
+                type="button"
+                onClick={onClose}
+                className="min-h-[44px] px-5 border border-[#E2DDD5] text-[#1C1B19] hover:border-[#1C1B19] text-[11px] font-medium tracking-[0.16em] uppercase transition-colors cursor-pointer"
+              >
+                Hủy
+              </button>
+              <button
+                type="submit"
+                disabled={isSaving || isCompressingHero}
+                className="min-h-[44px] px-6 bg-[#1C1B19] hover:bg-[#8A6B49] disabled:opacity-50 text-white text-[11px] font-medium tracking-[0.16em] uppercase inline-flex items-center gap-2 transition-colors cursor-pointer"
+              >
+                {isSaving ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <Save className="w-4 h-4" />
+                )}
+                <span>Lưu lên trang web</span>
+              </button>
+            </div>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+};

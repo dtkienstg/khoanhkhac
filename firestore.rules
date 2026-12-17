@@ -1,0 +1,227 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 1: Global Safety Net — default deny catch-all
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Pillar 3: Reusable Hardened Primitives
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isEmailVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isEmailVerified() && (
+        request.auth.token.email == "kienm3525002@gstudent.ctu.edu.vn" ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isValidStyle(val) {
+      return val is string && val.size() <= 40 && val in ["Thơ mộng", "Hài hước", "Tối giản", "Tích cực"];
+    }
+
+    function isValidContext(val) {
+      return val is string && val.size() <= 40 && val in ["Cà phê", "Hoàng hôn", "Ẩm thực", "Công việc", "Dạo phố", "Đời thường"];
+    }
+
+    function isValidTone(val) {
+      return val is string && val.size() <= 40 && val in ["Tông ấm", "Tông trung tính", "Tông lạnh"];
+    }
+
+    function isValidVisualAnalysis(va) {
+      return va is map
+        && va.keys().hasAll(["brightness", "brightnessLabel", "tone", "dominantColors"])
+        && va.keys().hasOnly(["brightness", "brightnessLabel", "tone", "dominantColors", "visualNote"])
+        && va.brightness is number && va.brightness >= 0 && va.brightness <= 100
+        && va.brightnessLabel is string && va.brightnessLabel.size() >= 1 && va.brightnessLabel.size() <= 40
+        && isValidTone(va.tone)
+        && va.dominantColors is list && va.dominantColors.size() == 3
+        && va.dominantColors[0] is string && va.dominantColors[0].size() <= 16
+        && va.dominantColors[1] is string && va.dominantColors[1].size() <= 16
+        && va.dominantColors[2] is string && va.dominantColors[2].size() <= 16
+        && (!("visualNote" in va) || (va.visualNote is string && va.visualNote.size() <= 300));
+    }
+
+    function isValidHashtags(tags) {
+      return tags is list
+        && tags.size() <= 10
+        && (tags.size() == 0 || (tags[0] is string && tags[0].size() >= 2 && tags[0].size() <= 60));
+    }
+
+    function isValidMoment(data, momentId) {
+      return data.keys().hasAll([
+          "id", "imageUrl", "caption", "hashtags", "style", "context",
+          "likes", "isPublished", "authorUid", "visualAnalysis", "createdAt", "updatedAt"
+        ])
+        && data.keys().hasOnly([
+          "id", "imageUrl", "storagePath", "caption", "hashtags", "style", "context",
+          "locationLabel", "likes", "isPublished", "authorUid", "visualAnalysis", "createdAt", "updatedAt"
+        ])
+        && data.id is string && data.id.size() <= 128 && data.id == momentId
+        && data.imageUrl is string && data.imageUrl.size() >= 1 && data.imageUrl.size() <= 2048
+        && (!("storagePath" in data) || (data.storagePath is string && data.storagePath.size() <= 256))
+        && data.caption is string && data.caption.size() >= 1 && data.caption.size() <= 1000
+        && isValidHashtags(data.hashtags)
+        && isValidStyle(data.style)
+        && isValidContext(data.context)
+        && (!("locationLabel" in data) || (data.locationLabel is string && data.locationLabel.size() <= 120))
+        && data.likes is int && data.likes >= 0
+        && data.isPublished is bool
+        && data.authorUid is string && data.authorUid.size() >= 1 && data.authorUid.size() <= 128
+        && isValidVisualAnalysis(data.visualAnalysis)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidComment(data, commentId) {
+      return data.keys().hasAll(["id", "author", "content", "authorUid", "createdAt"])
+        && data.keys().hasOnly(["id", "author", "content", "authorUid", "createdAt"])
+        && data.id is string && data.id.size() <= 128 && data.id == commentId
+        && data.author is string && data.author.size() >= 1 && data.author.size() <= 80
+        && data.content is string && data.content.size() >= 1 && data.content.size() <= 500
+        && data.authorUid is string && data.authorUid.size() >= 1 && data.authorUid.size() <= 128
+        && data.createdAt is timestamp;
+    }
+
+    function isValidSiteSettings(data, settingId) {
+      return data.keys().hasAll([
+          "id", "isPublished", "brandName", "utilityBarText",
+          "heroImageUrl", "heroKicker", "heroTitle", "heroDescription", "heroSecondaryCta",
+          "marqueeItems", "feedKicker", "feedTitle",
+          "galleryKicker", "galleryTitle", "statsKicker", "statsTitle",
+          "footerTagline", "footerNote", "updatedByUid", "updatedAt"
+        ])
+        && data.keys().hasOnly([
+          "id", "isPublished", "brandName", "utilityBarText",
+          "heroImageUrl", "heroKicker", "heroTitle", "heroDescription", "heroSecondaryCta",
+          "marqueeItems", "feedKicker", "feedTitle",
+          "galleryKicker", "galleryTitle", "statsKicker", "statsTitle",
+          "footerTagline", "footerNote", "updatedByUid", "updatedAt"
+        ])
+        && data.id is string && data.id.size() <= 64 && data.id == settingId
+        && data.isPublished is bool
+        && data.brandName is string && data.brandName.size() >= 1 && data.brandName.size() <= 60
+        && data.utilityBarText is string && data.utilityBarText.size() >= 1 && data.utilityBarText.size() <= 160
+        && data.heroImageUrl is string && data.heroImageUrl.size() >= 1 && data.heroImageUrl.size() <= 2048
+        && data.heroKicker is string && data.heroKicker.size() >= 1 && data.heroKicker.size() <= 160
+        && data.heroTitle is string && data.heroTitle.size() >= 1 && data.heroTitle.size() <= 240
+        && data.heroDescription is string && data.heroDescription.size() >= 1 && data.heroDescription.size() <= 500
+        && data.heroSecondaryCta is string && data.heroSecondaryCta.size() >= 1 && data.heroSecondaryCta.size() <= 60
+        && data.marqueeItems is list && data.marqueeItems.size() >= 1 && data.marqueeItems.size() <= 6
+        && data.marqueeItems[0] is string && data.marqueeItems[0].size() >= 1 && data.marqueeItems[0].size() <= 100
+        && data.feedKicker is string && data.feedKicker.size() >= 1 && data.feedKicker.size() <= 120
+        && data.feedTitle is string && data.feedTitle.size() >= 1 && data.feedTitle.size() <= 160
+        && data.galleryKicker is string && data.galleryKicker.size() >= 1 && data.galleryKicker.size() <= 120
+        && data.galleryTitle is string && data.galleryTitle.size() >= 1 && data.galleryTitle.size() <= 160
+        && data.statsKicker is string && data.statsKicker.size() >= 1 && data.statsKicker.size() <= 120
+        && data.statsTitle is string && data.statsTitle.size() >= 1 && data.statsTitle.size() <= 160
+        && data.footerTagline is string && data.footerTagline.size() >= 1 && data.footerTagline.size() <= 160
+        && data.footerNote is string && data.footerNote.size() >= 1 && data.footerNote.size() <= 240
+        && data.updatedByUid is string && data.updatedByUid.size() >= 1 && data.updatedByUid.size() <= 128
+        && data.updatedAt is timestamp;
+    }
+
+    // Collection: /moments/{momentId}
+    match /moments/{momentId} {
+      // Public visitors can only read published moments; Admin can read all
+      allow get: if isValidId(momentId) && (existing().isPublished == true || isAdmin());
+      allow list: if resource.data.isPublished == true || isAdmin();
+
+      // Only verified Admin can create, edit, or delete moments
+      allow create: if isAdmin()
+        && isValidId(momentId)
+        && isValidMoment(incoming(), momentId)
+        && incoming().authorUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isAdmin()
+        && isValidId(momentId)
+        && isValidMoment(incoming(), momentId)
+        && incoming().id == existing().id
+        && incoming().authorUid == existing().authorUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          "imageUrl", "storagePath", "caption", "hashtags", "style", "context", "locationLabel",
+          "likes", "isPublished", "visualAnalysis", "updatedAt"
+        ]);
+
+      allow delete: if isAdmin() && isValidId(momentId);
+
+      // Subcollection: /moments/{momentId}/comments/{commentId}
+      match /comments/{commentId} {
+        allow get: if isValidId(momentId) && isValidId(commentId) && (
+          get(/databases/$(database)/documents/moments/$(momentId)).data.isPublished == true || isAdmin()
+        );
+        allow list: if isValidId(momentId) && (
+          get(/databases/$(database)/documents/moments/$(momentId)).data.isPublished == true || isAdmin()
+        );
+
+        allow create: if isAdmin()
+          && isValidId(momentId)
+          && isValidId(commentId)
+          && exists(/databases/$(database)/documents/moments/$(momentId))
+          && isValidComment(incoming(), commentId)
+          && incoming().authorUid == request.auth.uid
+          && incoming().createdAt == request.time;
+
+        allow delete: if isAdmin() && isValidId(momentId) && isValidId(commentId);
+      }
+    }
+
+    // Collection: /settings/{settingId} (Global editable site copy & hero media)
+    match /settings/{settingId} {
+      allow get: if isValidId(settingId) && settingId == "site" && (existing().isPublished == true || isAdmin());
+      allow list: if resource.data.isPublished == true || isAdmin();
+
+      allow create: if isAdmin()
+        && isValidId(settingId)
+        && settingId == "site"
+        && isValidSiteSettings(incoming(), settingId)
+        && incoming().updatedByUid == request.auth.uid
+        && incoming().updatedAt == request.time;
+
+      allow update: if isAdmin()
+        && isValidId(settingId)
+        && settingId == "site"
+        && isValidSiteSettings(incoming(), settingId)
+        && incoming().id == existing().id
+        && incoming().updatedByUid == request.auth.uid
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          "isPublished", "brandName", "utilityBarText",
+          "heroImageUrl", "heroKicker", "heroTitle", "heroDescription", "heroSecondaryCta",
+          "marqueeItems", "feedKicker", "feedTitle",
+          "galleryKicker", "galleryTitle", "statsKicker", "statsTitle",
+          "footerTagline", "footerNote", "updatedByUid", "updatedAt"
+        ]);
+    }
+
+    // Collection: /admins/{adminId}
+    match /admins/{adminId} {
+      allow get: if isValidId(adminId) && isSignedIn() && (request.auth.uid == adminId || isAdmin());
+      allow list: if isAdmin();
+      allow create, update, delete: if false;
+    }
+  }
+}

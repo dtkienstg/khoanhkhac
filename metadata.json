@@ -1,0 +1,6 @@
+{
+  "name": "Lumina — Nhật ký Khoảnh khắc & AI Caption",
+  "description": "Nhật ký ảnh tối giản phong cách kiến trúc đá tự nhiên, tích hợp Gemini Vision AI gợi ý caption tiếng Việt và phân tích thị giác.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,278 @@
+@import "tailwindcss";
+
+@theme {
+  --font-serif: "Cormorant Garamond", Georgia, "Times New Roman", serif;
+  --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --color-ivory: #F5F3EF;
+  --color-stone-card: #FFFFFF;
+  --color-stone-border: #E2DDD5;
+  --color-charcoal: #1C1B19;
+  --color-bronze: #8A6B49;
+  --color-bronze-hover: #73583B;
+  --color-stone-muted: #8C8275;
+}
+
+@layer base {
+  html {
+    background-color: #F5F3EF;
+    color: #1C1B19;
+    font-family: var(--font-sans);
+    scroll-behavior: smooth;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  body {
+    background-color: #F5F3EF;
+    color: #1C1B19;
+    overflow-x: hidden;
+  }
+
+  h1, h2, h3, .font-editorial {
+    font-family: var(--font-serif);
+    text-wrap: balance;
+  }
+}
+
+/* Safe-area helpers for notched mobile devices */
+.pb-safe {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+.pt-safe {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+
+/* Editorial architectural marquee ribbon */
+@keyframes lumina-marquee {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+
+.lumina-marquee-track {
+  display: flex;
+  width: max-content;
+  animation: lumina-marquee 38s linear infinite;
+  will-change: transform;
+}
+
+.lumina-marquee-wrap:hover .lumina-marquee-track {
+  animation-play-state: paused;
+}
+
+/* Architectural image card hover + 3D tilt + spotlight glow (desktop fine-pointer) */
+.lumina-photo-frame {
+  position: relative;
+  overflow: hidden;
+  cursor: pointer;
+  transform-style: preserve-3d;
+  transition: transform 0.45s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.lumina-photo-img {
+  transition: transform 0.85s cubic-bezier(0.16, 1, 0.3, 1), filter 0.6s ease;
+  will-change: transform;
+}
+
+.lumina-sheen {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    115deg,
+    transparent 18%,
+    rgba(255, 255, 255, 0.28) 48%,
+    rgba(255, 255, 255, 0.08) 58%,
+    transparent 76%
+  );
+  transform: translateX(-135%);
+  pointer-events: none;
+  z-index: 2;
+}
+
+.lumina-pointer-glow {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  pointer-events: none;
+  z-index: 2;
+  transition: opacity 0.3s ease;
+  background: radial-gradient(
+    360px circle at var(--mx, 50%) var(--my, 50%),
+    rgba(255, 255, 255, 0.22),
+    transparent 65%
+  );
+}
+
+.lumina-corner {
+  position: absolute;
+  width: 16px;
+  height: 16px;
+  border-color: rgba(255, 255, 255, 0.94);
+  opacity: 0;
+  transition: opacity 0.28s ease, transform 0.38s cubic-bezier(0.16, 1, 0.3, 1);
+  pointer-events: none;
+  z-index: 3;
+}
+
+.lumina-corner-tl {
+  top: 14px;
+  left: 14px;
+  border-top: 1.5px solid;
+  border-left: 1.5px solid;
+  transform: translate(-8px, -8px);
+}
+.lumina-corner-tr {
+  top: 14px;
+  right: 14px;
+  border-top: 1.5px solid;
+  border-right: 1.5px solid;
+  transform: translate(8px, -8px);
+}
+.lumina-corner-bl {
+  bottom: 14px;
+  left: 14px;
+  border-bottom: 1.5px solid;
+  border-left: 1.5px solid;
+  transform: translate(-8px, 8px);
+}
+.lumina-corner-br {
+  bottom: 14px;
+  right: 14px;
+  border-bottom: 1.5px solid;
+  border-right: 1.5px solid;
+  transform: translate(8px, 8px);
+}
+
+.lumina-hover-badge {
+  position: absolute;
+  bottom: 16px;
+  left: 50%;
+  transform: translate(-50%, 10px);
+  opacity: 0;
+  transition: opacity 0.3s ease, transform 0.35s cubic-bezier(0.16, 1, 0.3, 1);
+  pointer-events: none;
+  z-index: 3;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .lumina-photo-frame:hover .lumina-photo-img {
+    transform: scale(1.06);
+  }
+  .lumina-photo-frame:hover .lumina-sheen {
+    transform: translateX(135%);
+    transition: transform 0.9s cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  .lumina-photo-frame:hover .lumina-pointer-glow {
+    opacity: 1;
+  }
+  .lumina-photo-frame:hover .lumina-corner {
+    opacity: 1;
+    transform: translate(0, 0);
+  }
+  .lumina-photo-frame:hover .lumina-hover-badge {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
+}
+
+/* Touch/click ripple wave */
+@keyframes lumina-ripple {
+  0% {
+    transform: translate(-50%, -50%) scale(0);
+    opacity: 0.78;
+  }
+  100% {
+    transform: translate(-50%, -50%) scale(3.5);
+    opacity: 0;
+  }
+}
+
+.lumina-ripple-circle {
+  position: absolute;
+  width: 104px;
+  height: 104px;
+  border-radius: 9999px;
+  background: radial-gradient(circle, rgba(255, 255, 255, 0.6) 0%, rgba(138, 107, 73, 0.32) 58%, transparent 74%);
+  border: 1.5px solid rgba(255, 255, 255, 0.72);
+  pointer-events: none;
+  z-index: 4;
+  animation: lumina-ripple 0.48s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+/* Stronger Scroll Reveal + Image Curtain Unclip */
+.lumina-reveal {
+  opacity: 0;
+  transform: translate3d(0, 48px, 0) scale(0.97);
+  transition:
+    opacity 0.75s cubic-bezier(0.16, 1, 0.3, 1),
+    transform 0.85s cubic-bezier(0.16, 1, 0.3, 1);
+  transition-delay: calc(var(--reveal-index, 0) * 75ms);
+  will-change: transform, opacity;
+}
+
+.lumina-reveal .lumina-curtain-img {
+  clip-path: inset(10% 0 0 0);
+  transform: scale(1.08);
+  transition:
+    clip-path 0.95s cubic-bezier(0.16, 1, 0.3, 1),
+    transform 1.05s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.lumina-reveal.is-visible {
+  opacity: 1;
+  transform: translate3d(0, 0, 0) scale(1);
+}
+
+.lumina-reveal.is-visible .lumina-curtain-img {
+  clip-path: inset(0 0 0 0);
+  transform: scale(1);
+}
+
+/* Modal / sheet entrance */
+@keyframes lumina-modal-in {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 20px, 0) scale(0.985);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.lumina-modal-panel {
+  animation: lumina-modal-in 0.32s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+/* Respect prefers-reduced-motion */
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  .lumina-marquee-track {
+    animation: none !important;
+  }
+  .lumina-photo-frame,
+  .lumina-photo-img,
+  .lumina-sheen,
+  .lumina-pointer-glow,
+  .lumina-corner,
+  .lumina-hover-badge,
+  .lumina-reveal,
+  .lumina-reveal .lumina-curtain-img,
+  .lumina-modal-panel {
+    transition: none !important;
+    animation: none !important;
+    transform: none !important;
+    clip-path: none !important;
+  }
+  .lumina-reveal {
+    opacity: 1 !important;
+  }
+  .lumina-ripple-circle {
+    animation: none !important;
+    opacity: 0 !important;
+  }
+}

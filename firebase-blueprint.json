@@ -1,0 +1,295 @@
+{
+  "entities": {
+    "Moment": {
+      "title": "Moment",
+      "description": "A photographic journal entry with AI-assisted Vietnamese caption, hashtags, and visual analysis.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Document identifier matching the document path ID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "imageUrl": {
+          "type": "string",
+          "description": "Firebase Storage download URL or bundled editorial asset path.",
+          "minLength": 1,
+          "maxLength": 2048
+        },
+        "storagePath": {
+          "type": "string",
+          "description": "Optional Firebase Storage object path for cleanup on deletion.",
+          "maxLength": 256
+        },
+        "caption": {
+          "type": "string",
+          "description": "Vietnamese editorial caption for the moment.",
+          "minLength": 1,
+          "maxLength": 1000
+        },
+        "hashtags": {
+          "type": "array",
+          "description": "Up to 10 normalized hashtags associated with the post."
+        },
+        "style": {
+          "type": "string",
+          "description": "Caption mood style.",
+          "enum": ["Thơ mộng", "Hài hước", "Tối giản", "Tích cực"]
+        },
+        "context": {
+          "type": "string",
+          "description": "Scene context category.",
+          "enum": ["Cà phê", "Hoàng hôn", "Ẩm thực", "Công việc", "Dạo phố", "Đời thường"]
+        },
+        "locationLabel": {
+          "type": "string",
+          "description": "Optional human-readable location label.",
+          "maxLength": 120
+        },
+        "likes": {
+          "type": "integer",
+          "description": "Non-negative integer like count."
+        },
+        "isPublished": {
+          "type": "boolean",
+          "description": "Whether the moment is publicly visible in read-only mode."
+        },
+        "authorUid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the admin who published the moment.",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "visualAnalysis": {
+          "type": "object",
+          "description": "Extracted brightness, warm/cool tone, and 3 dominant hex colors."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the moment was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the moment was last updated."
+        }
+      },
+      "required": [
+        "id",
+        "imageUrl",
+        "caption",
+        "hashtags",
+        "style",
+        "context",
+        "likes",
+        "isPublished",
+        "authorUid",
+        "visualAnalysis",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Comment": {
+      "title": "Comment",
+      "description": "An editorial note or comment attached to a moment.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "author": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "content": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        },
+        "authorUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "author", "content", "authorUid", "createdAt"]
+    },
+    "SiteSettings": {
+      "title": "SiteSettings",
+      "description": "Editable global page content for Lumina header, hero, marquee, section headers, and footer.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "isPublished": {
+          "type": "boolean"
+        },
+        "brandName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "utilityBarText": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "heroImageUrl": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2048
+        },
+        "heroKicker": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "heroTitle": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240
+        },
+        "heroDescription": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        },
+        "heroSecondaryCta": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "marqueeItems": {
+          "type": "array",
+          "description": "Up to 6 editorial marquee phrases."
+        },
+        "feedKicker": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "feedTitle": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "galleryKicker": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "galleryTitle": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "statsKicker": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "statsTitle": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "footerTagline": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "footerNote": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240
+        },
+        "updatedByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "isPublished",
+        "brandName",
+        "utilityBarText",
+        "heroImageUrl",
+        "heroKicker",
+        "heroTitle",
+        "heroDescription",
+        "heroSecondaryCta",
+        "marqueeItems",
+        "feedKicker",
+        "feedTitle",
+        "galleryKicker",
+        "galleryTitle",
+        "statsKicker",
+        "statsTitle",
+        "footerTagline",
+        "footerNote",
+        "updatedByUid",
+        "updatedAt"
+      ]
+    },
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Authorized admin record keyed by Firebase Auth UID.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 160
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "email", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/moments/{momentId}": {
+      "schema": { "$ref": "#/entities/Moment" },
+      "description": "Publicly readable published moments; write/edit/delete strictly restricted to verified Admin."
+    },
+    "/moments/{momentId}/comments/{commentId}": {
+      "schema": { "$ref": "#/entities/Comment" },
+      "description": "Comments nested under a moment; readable when parent moment is published, writable only by verified Admin."
+    },
+    "/settings/{settingId}": {
+      "schema": { "$ref": "#/entities/SiteSettings" },
+      "description": "Global editable site content document (/settings/site); readable publicly when published, writable only by verified Admin."
+    },
+    "/admins/{adminId}": {
+      "schema": { "$ref": "#/entities/AdminUser" },
+      "description": "Admin directory; readable only by owner/admin, non-writable from standard client."
+    }
+  }
+}

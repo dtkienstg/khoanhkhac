@@ -1,0 +1,565 @@
+import {
+  collection,
+  deleteDoc,
+  doc,
+  getDocs,
+  limit,
+  onSnapshot,
+  query,
+  serverTimestamp,
+  setDoc,
+  Timestamp,
+  updateDoc,
+  where,
+  writeBatch,
+} from "firebase/firestore";
+import {
+  deleteObject,
+  getDownloadURL,
+  ref,
+  uploadBytes,
+} from "firebase/storage";
+import { db, handleFirestoreError, OperationType, storage } from "../firebase";
+import { DEFAULT_SITE_CONTENT, SAMPLE_POSTS } from "../data/samplePosts";
+import {
+  CaptionStyle,
+  CommentItem,
+  DetectedContext,
+  MomentPost,
+  SiteContent,
+  VisualAnalysis,
+} from "../types";
+
+const MOMENTS_COLLECTION = "moments";
+const SETTINGS_COLLECTION = "settings";
+const SITE_SETTING_DOC_ID = "site";
+
+function toIsoString(val: unknown): string {
+  if (val instanceof Timestamp) {
+    return val.toDate().toISOString();
+  }
+  if (
+    val &&
+    typeof val === "object" &&
+    "toDate" in val &&
+    typeof (val as { toDate: () => Date }).toDate === "function"
+  ) {
+    return (val as { toDate: () => Date }).toDate().toISOString();
+  }
+  if (typeof val === "string") return val;
+  return new Date().toISOString();
+}
+
+function dataUrlToBlob(dataUrl: string): Blob {
+  const parts = dataUrl.split(",");
+  const mimeMatch = /:([^;]+);/.exec(parts[0] || "");
+  const mime = mimeMatch ? mimeMatch[1] : "image/jpeg";
+  const binary = atob(parts[1] || "");
+  const len = binary.length;
+  const bytes = new Uint8Array(len);
+  for (let i = 0; i < len; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return new Blob([bytes], { type: mime });
+}
+
+function sanitizeHashtags(tags: string[]): string[] {
+  return tags
+    .map((t) => t.trim())
+    .filter(Boolean)
+    .map((t) => (t.startsWith("#") ? t : `#${t}`))
+    .map((t) => t.slice(0, 60))
+    .slice(0, 10);
+}
+
+function sanitizeVisualAnalysis(va: VisualAnalysis): VisualAnalysis {
+  const clean: VisualAnalysis = {
+    brightness: Math.max(0, Math.min(100, Math.round(va.brightness))),
+    brightnessLabel: (va.brightnessLabel || "Trung tính").slice(0, 40),
+    tone: va.tone,
+    dominantColors: [
+      (va.dominantColors[0] || "#8A6B49").slice(0, 16),
+      (va.dominantColors[1] || "#C5BEB4").slice(0, 16),
+      (va.dominantColors[2] || "#2E2B27").slice(0, 16),
+    ],
+  };
+  if (va.visualNote && va.visualNote.trim()) {
+    clean.visualNote = va.visualNote.trim().slice(0, 300);
+  }
+  return clean;
+}
+
+export function subscribeMoments(
+  isAdminCloud: boolean,
+  savedIds: Set<string>,
+  likedIds: Set<string>,
+  onData: (posts: MomentPost[]) => void,
+  onError: (err: Error) => void
+): () => void {
+  const momentsCol = collection(db, MOMENTS_COLLECTION);
+  const q = isAdminCloud
+    ? query(momentsCol, limit(50))
+    : query(momentsCol, where("isPublished", "==", true), limit(50));
+
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const items: MomentPost[] = snapshot.docs.map((docSnap) => {
+        const d = docSnap.data();
+        const id = typeof d.id === "string" ? d.id : docSnap.id;
+        return {
+          id,
+          imageUrl: String(d.imageUrl || ""),
+          storagePath:
+            typeof d.storagePath === "string" ? d.storagePath : undefined,
+          caption: String(d.caption || ""),
+          hashtags: Array.isArray(d.hashtags) ? d.hashtags.map(String) : [],
+          style: (d.style as CaptionStyle) || "Thơ mộng",
+          context: (d.context as DetectedContext) || "Đời thường",
+          locationLabel:
+            typeof d.locationLabel === "string" && d.locationLabel.trim()
+              ? d.locationLabel
+              : undefined,
+          likes: typeof d.likes === "number" ? d.likes : 0,
+          isLiked: likedIds.has(id),
+          isSaved: savedIds.has(id),
+          isPublished: d.isPublished !== false,
+          authorUid: typeof d.authorUid === "string" ? d.authorUid : undefined,
+          createdAt: toIsoString(d.createdAt),
+          updatedAt: d.updatedAt ? toIsoString(d.updatedAt) : undefined,
+          comments: [],
+          visualAnalysis: (d.visualAnalysis as VisualAnalysis) || {
+            brightness: 55,
+            brightnessLabel: "Trung tính",
+            tone: "Tông trung tính",
+            dominantColors: ["#8A6B49", "#C5BEB4", "#2E2B27"],
+          },
+          isLocalSample: false,
+        };
+      });
+
+      items.sort(
+        (a, b) =>
+          new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+      );
+      onData(items);
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.LIST, MOMENTS_COLLECTION);
+      } catch (wrapped) {
+        onError(wrapped instanceof Error ? wrapped : new Error(String(wrapped)));
+      }
+    }
+  );
+}
+
+export function subscribeSiteContent(
+  onData: (content: SiteContent) => void
+): () => void {
+  const q = query(
+    collection(db, SETTINGS_COLLECTION),
+    where("isPublished", "==", true),
+    limit(1)
+  );
+
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const siteDoc = snapshot.docs.find((d) => d.id === SITE_SETTING_DOC_ID);
+      if (!siteDoc) {
+        onData(DEFAULT_SITE_CONTENT);
+        return;
+      }
+      const d = siteDoc.data();
+      onData({
+        brandName:
+          typeof d.brandName === "string" && d.brandName.trim()
+            ? d.brandName
+            : DEFAULT_SITE_CONTENT.brandName,
+        utilityBarText:
+          typeof d.utilityBarText === "string" && d.utilityBarText.trim()
+            ? d.utilityBarText
+            : DEFAULT_SITE_CONTENT.utilityBarText,
+        heroImageUrl:
+          typeof d.heroImageUrl === "string" && d.heroImageUrl.trim()
+            ? d.heroImageUrl
+            : DEFAULT_SITE_CONTENT.heroImageUrl,
+        heroKicker:
+          typeof d.heroKicker === "string" && d.heroKicker.trim()
+            ? d.heroKicker
+            : DEFAULT_SITE_CONTENT.heroKicker,
+        heroTitle:
+          typeof d.heroTitle === "string" && d.heroTitle.trim()
+            ? d.heroTitle
+            : DEFAULT_SITE_CONTENT.heroTitle,
+        heroDescription:
+          typeof d.heroDescription === "string" && d.heroDescription.trim()
+            ? d.heroDescription
+            : DEFAULT_SITE_CONTENT.heroDescription,
+        heroSecondaryCta:
+          typeof d.heroSecondaryCta === "string" && d.heroSecondaryCta.trim()
+            ? d.heroSecondaryCta
+            : DEFAULT_SITE_CONTENT.heroSecondaryCta,
+        marqueeItems:
+          Array.isArray(d.marqueeItems) && d.marqueeItems.length > 0
+            ? d.marqueeItems.map(String).slice(0, 6)
+            : DEFAULT_SITE_CONTENT.marqueeItems,
+        feedKicker:
+          typeof d.feedKicker === "string" && d.feedKicker.trim()
+            ? d.feedKicker
+            : DEFAULT_SITE_CONTENT.feedKicker,
+        feedTitle:
+          typeof d.feedTitle === "string" && d.feedTitle.trim()
+            ? d.feedTitle
+            : DEFAULT_SITE_CONTENT.feedTitle,
+        galleryKicker:
+          typeof d.galleryKicker === "string" && d.galleryKicker.trim()
+            ? d.galleryKicker
+            : DEFAULT_SITE_CONTENT.galleryKicker,
+        galleryTitle:
+          typeof d.galleryTitle === "string" && d.galleryTitle.trim()
+            ? d.galleryTitle
+            : DEFAULT_SITE_CONTENT.galleryTitle,
+        statsKicker:
+          typeof d.statsKicker === "string" && d.statsKicker.trim()
+            ? d.statsKicker
+            : DEFAULT_SITE_CONTENT.statsKicker,
+        statsTitle:
+          typeof d.statsTitle === "string" && d.statsTitle.trim()
+            ? d.statsTitle
+            : DEFAULT_SITE_CONTENT.statsTitle,
+        footerTagline:
+          typeof d.footerTagline === "string" && d.footerTagline.trim()
+            ? d.footerTagline
+            : DEFAULT_SITE_CONTENT.footerTagline,
+        footerNote:
+          typeof d.footerNote === "string" && d.footerNote.trim()
+            ? d.footerNote
+            : DEFAULT_SITE_CONTENT.footerNote,
+      });
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.LIST, SETTINGS_COLLECTION);
+      } catch {
+        onData(DEFAULT_SITE_CONTENT);
+      }
+    }
+  );
+}
+
+export async function saveSiteContentInFirestore(
+  content: SiteContent,
+  uid: string
+): Promise<void> {
+  const path = `${SETTINGS_COLLECTION}/${SITE_SETTING_DOC_ID}`;
+  try {
+    const cleanMarquee = content.marqueeItems
+      .map((m) => m.trim().slice(0, 100))
+      .filter(Boolean)
+      .slice(0, 6);
+
+    await setDoc(doc(db, SETTINGS_COLLECTION, SITE_SETTING_DOC_ID), {
+      id: SITE_SETTING_DOC_ID,
+      isPublished: true,
+      brandName: (content.brandName.trim() || DEFAULT_SITE_CONTENT.brandName).slice(0, 60),
+      utilityBarText: (
+        content.utilityBarText.trim() || DEFAULT_SITE_CONTENT.utilityBarText
+      ).slice(0, 160),
+      heroImageUrl: (
+        content.heroImageUrl.trim() || DEFAULT_SITE_CONTENT.heroImageUrl
+      ).slice(0, 2048),
+      heroKicker: (content.heroKicker.trim() || DEFAULT_SITE_CONTENT.heroKicker).slice(
+        0,
+        160
+      ),
+      heroTitle: (content.heroTitle.trim() || DEFAULT_SITE_CONTENT.heroTitle).slice(
+        0,
+        240
+      ),
+      heroDescription: (
+        content.heroDescription.trim() || DEFAULT_SITE_CONTENT.heroDescription
+      ).slice(0, 500),
+      heroSecondaryCta: (
+        content.heroSecondaryCta.trim() || DEFAULT_SITE_CONTENT.heroSecondaryCta
+      ).slice(0, 60),
+      marqueeItems:
+        cleanMarquee.length > 0 ? cleanMarquee : DEFAULT_SITE_CONTENT.marqueeItems,
+      feedKicker: (content.feedKicker.trim() || DEFAULT_SITE_CONTENT.feedKicker).slice(
+        0,
+        120
+      ),
+      feedTitle: (content.feedTitle.trim() || DEFAULT_SITE_CONTENT.feedTitle).slice(
+        0,
+        160
+      ),
+      galleryKicker: (
+        content.galleryKicker.trim() || DEFAULT_SITE_CONTENT.galleryKicker
+      ).slice(0, 120),
+      galleryTitle: (
+        content.galleryTitle.trim() || DEFAULT_SITE_CONTENT.galleryTitle
+      ).slice(0, 160),
+      statsKicker: (
+        content.statsKicker.trim() || DEFAULT_SITE_CONTENT.statsKicker
+      ).slice(0, 120),
+      statsTitle: (content.statsTitle.trim() || DEFAULT_SITE_CONTENT.statsTitle).slice(
+        0,
+        160
+      ),
+      footerTagline: (
+        content.footerTagline.trim() || DEFAULT_SITE_CONTENT.footerTagline
+      ).slice(0, 160),
+      footerNote: (content.footerNote.trim() || DEFAULT_SITE_CONTENT.footerNote).slice(
+        0,
+        240
+      ),
+      updatedByUid: uid.slice(0, 128),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function uploadMomentImageToStorage(
+  dataUrl: string,
+  momentId: string,
+  uid: string
+): Promise<{ imageUrl: string; storagePath: string }> {
+  const storagePath = `moments/${uid}/${momentId}.jpg`;
+  const fileRef = ref(storage, storagePath);
+  const blob = dataUrlToBlob(dataUrl);
+  await uploadBytes(fileRef, blob, {
+    contentType: "image/jpeg",
+    cacheControl: "public,max-age=31536000",
+  });
+  const imageUrl = await getDownloadURL(fileRef);
+  return { imageUrl, storagePath };
+}
+
+export async function uploadHeroImageToStorage(
+  dataUrl: string,
+  uid: string
+): Promise<string> {
+  const storagePath = `site/${uid}/hero_${Date.now()}.jpg`;
+  const fileRef = ref(storage, storagePath);
+  const blob = dataUrlToBlob(dataUrl);
+  await uploadBytes(fileRef, blob, {
+    contentType: "image/jpeg",
+    cacheControl: "public,max-age=31536000",
+  });
+  return getDownloadURL(fileRef);
+}
+
+export interface CreateMomentInput {
+  id: string;
+  imageUrl: string;
+  storagePath?: string;
+  caption: string;
+  hashtags: string[];
+  style: CaptionStyle;
+  context: DetectedContext;
+  locationLabel?: string;
+  visualAnalysis: VisualAnalysis;
+  authorUid: string;
+}
+
+export async function createMomentInFirestore(
+  input: CreateMomentInput
+): Promise<void> {
+  const path = `${MOMENTS_COLLECTION}/${input.id}`;
+  try {
+    const payload: Record<string, unknown> = {
+      id: input.id.slice(0, 128),
+      imageUrl: input.imageUrl.slice(0, 2048),
+      caption: input.caption.trim().slice(0, 1000),
+      hashtags: sanitizeHashtags(input.hashtags),
+      style: input.style,
+      context: input.context,
+      likes: 0,
+      isPublished: true,
+      authorUid: input.authorUid.slice(0, 128),
+      visualAnalysis: sanitizeVisualAnalysis(input.visualAnalysis),
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    };
+
+    if (input.storagePath) {
+      payload.storagePath = input.storagePath.slice(0, 256);
+    }
+    if (input.locationLabel && input.locationLabel.trim()) {
+      payload.locationLabel = input.locationLabel.trim().slice(0, 120);
+    }
+
+    await setDoc(doc(db, MOMENTS_COLLECTION, input.id), payload);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export interface UpdateMomentInput {
+  imageUrl?: string;
+  storagePath?: string;
+  caption: string;
+  hashtags: string[];
+  style: CaptionStyle;
+  context: DetectedContext;
+  locationLabel?: string;
+  likes?: number;
+  visualAnalysis?: VisualAnalysis;
+}
+
+export async function updateMomentInFirestore(
+  momentId: string,
+  patch: UpdateMomentInput
+): Promise<void> {
+  const path = `${MOMENTS_COLLECTION}/${momentId}`;
+  try {
+    const updatePayload: Record<string, unknown> = {
+      caption: patch.caption.trim().slice(0, 1000),
+      hashtags: sanitizeHashtags(patch.hashtags),
+      style: patch.style,
+      context: patch.context,
+      locationLabel: (patch.locationLabel ?? "").trim().slice(0, 120),
+      updatedAt: serverTimestamp(),
+    };
+    if (patch.imageUrl) {
+      updatePayload.imageUrl = patch.imageUrl.slice(0, 2048);
+    }
+    if (patch.storagePath) {
+      updatePayload.storagePath = patch.storagePath.slice(0, 256);
+    }
+    if (typeof patch.likes === "number" && patch.likes >= 0) {
+      updatePayload.likes = Math.floor(patch.likes);
+    }
+    if (patch.visualAnalysis) {
+      updatePayload.visualAnalysis = sanitizeVisualAnalysis(patch.visualAnalysis);
+    }
+    await updateDoc(doc(db, MOMENTS_COLLECTION, momentId), updatePayload);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteMomentInFirestore(
+  momentId: string,
+  storagePath?: string
+): Promise<void> {
+  const path = `${MOMENTS_COLLECTION}/${momentId}`;
+  try {
+    await deleteDoc(doc(db, MOMENTS_COLLECTION, momentId));
+    if (storagePath) {
+      try {
+        await deleteObject(ref(storage, storagePath));
+      } catch {
+        // Best-effort Storage cleanup
+      }
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function seedSampleMomentsToFirestore(uid: string): Promise<void> {
+  try {
+    const batch = writeBatch(db);
+    for (const sample of SAMPLE_POSTS) {
+      const refDoc = doc(db, MOMENTS_COLLECTION, sample.id);
+      const payload: Record<string, unknown> = {
+        id: sample.id,
+        imageUrl: sample.imageUrl,
+        caption: sample.caption.slice(0, 1000),
+        hashtags: sanitizeHashtags(sample.hashtags),
+        style: sample.style,
+        context: sample.context,
+        likes: sample.likes,
+        isPublished: true,
+        authorUid: uid,
+        visualAnalysis: sanitizeVisualAnalysis(sample.visualAnalysis),
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      };
+      if (sample.locationLabel) {
+        payload.locationLabel = sample.locationLabel.slice(0, 120);
+      }
+      batch.set(refDoc, payload);
+    }
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, MOMENTS_COLLECTION);
+  }
+}
+
+export async function fetchCommentsForMoment(
+  momentId: string
+): Promise<CommentItem[]> {
+  const path = `${MOMENTS_COLLECTION}/${momentId}/comments`;
+  try {
+    const q = query(
+      collection(db, MOMENTS_COLLECTION, momentId, "comments"),
+      limit(50)
+    );
+    const snap = await getDocs(q);
+    const items = snap.docs.map((d) => {
+      const data = d.data();
+      return {
+        id: typeof data.id === "string" ? data.id : d.id,
+        author: String(data.author || "Admin"),
+        content: String(data.content || ""),
+        createdAt: toIsoString(data.createdAt),
+        authorUid:
+          typeof data.authorUid === "string" ? data.authorUid : undefined,
+      };
+    });
+    items.sort(
+      (a, b) =>
+        new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()
+    );
+    return items;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export async function addCommentToMomentInFirestore(
+  momentId: string,
+  author: string,
+  content: string,
+  uid: string
+): Promise<CommentItem> {
+  const commentId = `cmt_${Date.now()}`;
+  const path = `${MOMENTS_COLLECTION}/${momentId}/comments/${commentId}`;
+  try {
+    const cleanAuthor = (author.trim() || "Admin").slice(0, 80);
+    const cleanContent = content.trim().slice(0, 500);
+    await setDoc(doc(db, MOMENTS_COLLECTION, momentId, "comments", commentId), {
+      id: commentId,
+      author: cleanAuthor,
+      content: cleanContent,
+      authorUid: uid.slice(0, 128),
+      createdAt: serverTimestamp(),
+    });
+    return {
+      id: commentId,
+      author: cleanAuthor,
+      content: cleanContent,
+      createdAt: new Date().toISOString(),
+      authorUid: uid,
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function deleteCommentFromMomentInFirestore(
+  momentId: string,
+  commentId: string
+): Promise<void> {
+  const path = `${MOMENTS_COLLECTION}/${momentId}/comments/${commentId}`;
+  try {
+    await deleteDoc(doc(db, MOMENTS_COLLECTION, momentId, "comments", commentId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}

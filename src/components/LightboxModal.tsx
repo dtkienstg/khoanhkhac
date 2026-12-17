@@ -448,17 +448,6 @@ export const LightboxModal: React.FC<LightboxModalProps> = ({
           <span>
             Chạm vào ảnh để phóng to · Vuốt hoặc bấm ← → để chuyển ảnh
           </span>
-          <span aria-hidden="true">·</span>
-          <div className="inline-flex items-center gap-2">
-            {post.visualAnalysis.dominantColors.map((hex, i) => (
-              <span
-                key={`${hex}-${i}`}
-                className="w-3.5 h-3.5 border border-white/30 inline-block"
-                style={{ backgroundColor: hex }}
-                title={hex}
-              />
-            ))}
-          </div>
         </div>
       </div>
     </div>

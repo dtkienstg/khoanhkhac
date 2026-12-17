@@ -28,7 +28,6 @@ import {
   requestAiSpeech,
 } from "../services/aiService";
 import { InteractivePhoto } from "./InteractivePhoto";
-import { VisualAnalysisStrip } from "./VisualAnalysisStrip";
 
 interface PostCardProps {
   post: MomentPost;
@@ -383,12 +382,6 @@ export const PostCard: React.FC<PostCardProps> = ({
             </time>
           </div>
         )}
-
-        {/* Visual Analysis Strip */}
-        <VisualAnalysisStrip
-          analysis={post.visualAnalysis}
-          onColorCopied={(hex) => onCopySuccess(`Đã sao chép mã màu ${hex}.`)}
-        />
 
         {/* Caption */}
         <div className="px-5 sm:px-7 py-6 flex-1 flex flex-col justify-center">

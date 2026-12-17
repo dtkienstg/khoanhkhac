@@ -30,7 +30,6 @@ import {
   createMomentInFirestore,
   resolveMomentMediaForSave,
 } from "../services/momentService";
-import { VisualAnalysisStrip } from "./VisualAnalysisStrip";
 import { LocationAndTimeFields } from "./LocationAndTimeFields";
 import { AiRewriteBar } from "./AiRewriteBar";
 
@@ -726,10 +725,6 @@ export const UploadModal: React.FC<UploadModalProps> = ({
                     </div>
                   </div>
                 </div>
-
-                {visualAnalysis && (
-                  <VisualAnalysisStrip analysis={visualAnalysis} compact />
-                )}
               </div>
 
               {/* Right Column: Style, Context, AI Suggestions & Editor */}

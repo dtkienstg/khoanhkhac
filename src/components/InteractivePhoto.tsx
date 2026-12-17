@@ -1,5 +1,12 @@
-import React, { useRef, useState } from "react";
-import { ImageOff, Maximize2 } from "lucide-react";
+import React, { useEffect, useRef, useState } from "react";
+import {
+  ChevronLeft,
+  ChevronRight,
+  ImageOff,
+  Maximize2,
+  RotateCw,
+} from "lucide-react";
+import { normalizeAssetUrl } from "../data/samplePosts";
 
 interface RippleItem {
   id: number;
@@ -9,21 +16,47 @@ interface RippleItem {
 
 interface InteractivePhotoProps {
   src: string;
+  images?: string[];
   alt: string;
-  onOpenLightbox: () => void;
+  onOpenLightbox: (imageIndex?: number) => void;
   aspectClass?: string;
 }
 
 export const InteractivePhoto: React.FC<InteractivePhotoProps> = ({
   src,
+  images,
   alt,
   onOpenLightbox,
   aspectClass = "aspect-[4/3]",
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
+  const touchStartRef = useRef<{ x: number; y: number } | null>(null);
+  const suppressClickRef = useRef(false);
+
+  const photoList = React.useMemo(() => {
+    const raw =
+      images && images.length > 0 ? images : src ? [src] : [];
+    const normalized = raw.map((u) => normalizeAssetUrl(u)).filter(Boolean);
+    return normalized.length > 0 ? normalized : [];
+  }, [src, images]);
+
+  const [activeIndex, setActiveIndex] = useState(0);
+  const [failedUrls, setFailedUrls] = useState<Record<string, boolean>>({});
+  const [retrySeed, setRetrySeed] = useState(0);
   const [ripples, setRipples] = useState<RippleItem[]>([]);
-  const [hasError, setHasError] = useState(false);
   const [tiltStyle, setTiltStyle] = useState<React.CSSProperties>({});
+  const [dragOffsetPx, setDragOffsetPx] = useState(0);
+
+  // Reset active index and error map cleanly whenever the image list changes
+  useEffect(() => {
+    setActiveIndex(0);
+    setFailedUrls({});
+  }, [src, images]);
+
+  const safeIndex = Math.min(activeIndex, Math.max(0, photoList.length - 1));
+  const currentUrl = photoList[safeIndex] ?? "";
+  const isCurrentFailed = !currentUrl || Boolean(failedUrls[currentUrl]);
+  const hasMultiple = photoList.length > 1;
 
   const handleMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
     const prefersReduced = window.matchMedia(
@@ -51,7 +84,64 @@ export const InteractivePhoto: React.FC<InteractivePhotoProps> = ({
     setTiltStyle({});
   };
 
+  const goPrev = (e?: React.MouseEvent) => {
+    e?.stopPropagation();
+    if (!hasMultiple) return;
+    setActiveIndex((prev) => (prev - 1 + photoList.length) % photoList.length);
+  };
+
+  const goNext = (e?: React.MouseEvent) => {
+    e?.stopPropagation();
+    if (!hasMultiple) return;
+    setActiveIndex((prev) => (prev + 1) % photoList.length);
+  };
+
+  const handleTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
+    if (!hasMultiple || e.touches.length !== 1) return;
+    touchStartRef.current = {
+      x: e.touches[0].clientX,
+      y: e.touches[0].clientY,
+    };
+    suppressClickRef.current = false;
+  };
+
+  const handleTouchMove = (e: React.TouchEvent<HTMLDivElement>) => {
+    if (!hasMultiple || !touchStartRef.current || e.touches.length !== 1) return;
+    const dx = e.touches[0].clientX - touchStartRef.current.x;
+    const dy = e.touches[0].clientY - touchStartRef.current.y;
+    if (Math.abs(dx) > Math.abs(dy) && Math.abs(dx) > 12) {
+      suppressClickRef.current = true;
+      setDragOffsetPx(Math.max(-90, Math.min(90, dx * 0.45)));
+    }
+  };
+
+  const handleTouchEnd = (e: React.TouchEvent<HTMLDivElement>) => {
+    if (!hasMultiple || !touchStartRef.current) {
+      setDragOffsetPx(0);
+      return;
+    }
+    const endTouch = e.changedTouches[0];
+    const dx = endTouch ? endTouch.clientX - touchStartRef.current.x : 0;
+    const dy = endTouch ? endTouch.clientY - touchStartRef.current.y : 0;
+    touchStartRef.current = null;
+    setDragOffsetPx(0);
+
+    if (Math.abs(dx) > 38 && Math.abs(dx) > Math.abs(dy)) {
+      suppressClickRef.current = true;
+      if (dx < 0) {
+        setActiveIndex((prev) => (prev + 1) % photoList.length);
+      } else {
+        setActiveIndex((prev) => (prev - 1 + photoList.length) % photoList.length);
+      }
+      window.setTimeout(() => {
+        suppressClickRef.current = false;
+      }, 260);
+    }
+  };
+
   const handleActivate = (clientX?: number, clientY?: number) => {
+    if (suppressClickRef.current) return;
+
     const prefersReducedMotion = window.matchMedia(
       "(prefers-reduced-motion: reduce)"
     ).matches;
@@ -71,11 +161,22 @@ export const InteractivePhoto: React.FC<InteractivePhotoProps> = ({
         setRipples((prev) => prev.filter((r) => r.id !== id));
       }, 520);
       window.setTimeout(() => {
-        onOpenLightbox();
-      }, 170);
+        onOpenLightbox(safeIndex);
+      }, 150);
     } else {
-      onOpenLightbox();
+      onOpenLightbox(safeIndex);
     }
+  };
+
+  const handleRetryImage = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (!currentUrl) return;
+    setFailedUrls((prev) => {
+      const next = { ...prev };
+      delete next[currentUrl];
+      return next;
+    });
+    setRetrySeed((s) => s + 1);
   };
 
   return (
@@ -87,34 +188,127 @@ export const InteractivePhoto: React.FC<InteractivePhotoProps> = ({
       style={tiltStyle}
       onMouseMove={handleMouseMove}
       onMouseLeave={handleMouseLeave}
+      onTouchStart={handleTouchStart}
+      onTouchMove={handleTouchMove}
+      onTouchEnd={handleTouchEnd}
       onClick={(e) => handleActivate(e.clientX, e.clientY)}
       onKeyDown={(e) => {
-        if (e.key === "Enter" || e.key === " ") {
+        if (e.key === "ArrowLeft" && hasMultiple) {
+          e.preventDefault();
+          goPrev();
+        } else if (e.key === "ArrowRight" && hasMultiple) {
+          e.preventDefault();
+          goNext();
+        } else if (e.key === "Enter" || e.key === " ") {
           e.preventDefault();
           handleActivate();
         }
       }}
-      className={`lumina-photo-frame w-full ${aspectClass} bg-[#ECE8E0] select-none focus-visible:outline-2 focus-visible:outline-[#8A6B49]`}
+      className={`lumina-photo-frame w-full ${aspectClass} bg-[#ECE8E0] select-none focus-visible:outline-2 focus-visible:outline-[#8A6B49] touch-pan-y`}
     >
-      {hasError ? (
-        <div className="w-full h-full flex flex-col items-center justify-center gap-2 text-[#8C8275] p-6 text-center">
+      {isCurrentFailed ? (
+        <div className="w-full h-full flex flex-col items-center justify-center gap-2.5 text-[#8C8275] p-6 text-center">
           <ImageOff className="w-7 h-7 stroke-[1.5]" />
-          <span className="text-[12px] tracking-[0.12em] uppercase">
+          <span className="text-[11px] tracking-[0.14em] uppercase">
             Không tải được khung hình
           </span>
           <span className="font-serif text-[17px] text-[#1C1B19] line-clamp-2 max-w-xs">
             {alt}
           </span>
+          {currentUrl && (
+            <button
+              type="button"
+              onClick={handleRetryImage}
+              className="mt-1 min-h-[36px] px-3.5 border border-[#C9C2B8] bg-white hover:border-[#8A6B49] text-[#1C1B19] text-[10px] tracking-[0.14em] uppercase inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <RotateCw className="w-3 h-3" />
+              <span>Thử tải lại</span>
+            </button>
+          )}
         </div>
       ) : (
-        <img
-          src={src}
-          alt={alt}
-          referrerPolicy="no-referrer"
-          loading="lazy"
-          onError={() => setHasError(true)}
-          className="lumina-photo-img lumina-curtain-img w-full h-full object-cover"
-        />
+        <div
+          key={retrySeed}
+          className="w-full h-full flex transition-transform duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] will-change-transform"
+          style={{
+            transform: `translate3d(calc(-${safeIndex * 100}% + ${dragOffsetPx}px), 0, 0)`,
+          }}
+        >
+          {photoList.map((imgUrl, idx) => (
+            <div
+              key={`${idx}-${imgUrl.slice(0, 40)}`}
+              className="w-full h-full shrink-0 overflow-hidden"
+            >
+              <img
+                src={imgUrl}
+                alt={
+                  hasMultiple
+                    ? `${alt} (khung ${idx + 1}/${photoList.length})`
+                    : alt
+                }
+                decoding="async"
+                referrerPolicy="no-referrer"
+                onError={() =>
+                  setFailedUrls((prev) => ({ ...prev, [imgUrl]: true }))
+                }
+                className="lumina-photo-img lumina-curtain-img w-full h-full object-cover"
+              />
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* Multi-photo top counter & navigation controls */}
+      {hasMultiple && !isCurrentFailed && (
+        <>
+          <div
+            className="absolute top-3 left-3 z-[4] bg-[#1C1B19]/75 backdrop-blur-xs text-white px-2.5 py-1 text-[10px] font-medium tracking-[0.16em] uppercase tabular-nums pointer-events-none"
+            aria-hidden="true"
+          >
+            {safeIndex + 1} / {photoList.length}
+          </div>
+
+          <button
+            type="button"
+            onClick={goPrev}
+            aria-label="Ảnh trước"
+            className="absolute left-2 sm:left-3 top-1/2 -translate-y-1/2 z-[5] min-h-[44px] min-w-[44px] flex items-center justify-center bg-[#1C1B19]/45 hover:bg-[#1C1B19]/80 text-white backdrop-blur-xs transition-all sm:opacity-0 sm:group-hover:opacity-100 md:opacity-85 cursor-pointer"
+          >
+            <ChevronLeft className="w-5 h-5" />
+          </button>
+
+          <button
+            type="button"
+            onClick={goNext}
+            aria-label="Ảnh tiếp theo"
+            className="absolute right-2 sm:right-3 top-1/2 -translate-y-1/2 z-[5] min-h-[44px] min-w-[44px] flex items-center justify-center bg-[#1C1B19]/45 hover:bg-[#1C1B19]/80 text-white backdrop-blur-xs transition-all sm:opacity-0 sm:group-hover:opacity-100 md:opacity-85 cursor-pointer"
+          >
+            <ChevronRight className="w-5 h-5" />
+          </button>
+
+          {/* Architectural segmented frame bars */}
+          <div
+            className="absolute bottom-3 left-1/2 -translate-x-1/2 z-[5] flex items-center gap-1.5 bg-[#1C1B19]/55 backdrop-blur-xs px-2 py-1.5"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {photoList.map((_, idx) => (
+              <button
+                key={idx}
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setActiveIndex(idx);
+                }}
+                aria-label={`Chuyển đến ảnh ${idx + 1}`}
+                className={`h-[3px] transition-all cursor-pointer ${
+                  idx === safeIndex
+                    ? "w-6 bg-[#C89B6E]"
+                    : "w-3 bg-white/45 hover:bg-white/80"
+                }`}
+              />
+            ))}
+          </div>
+        </>
       )}
 
       {/* Pointer-following soft spotlight glow */}
@@ -131,7 +325,9 @@ export const InteractivePhoto: React.FC<InteractivePhotoProps> = ({
 
       {/* Desktop hover label */}
       <div
-        className="lumina-hover-badge bg-[#1C1B19]/85 backdrop-blur-sm text-white px-3.5 py-1.5 inline-flex items-center gap-2 text-[10px] font-medium tracking-[0.18em] uppercase whitespace-nowrap"
+        className={`lumina-hover-badge bg-[#1C1B19]/85 backdrop-blur-sm text-white px-3.5 py-1.5 inline-flex items-center gap-2 text-[10px] font-medium tracking-[0.18em] uppercase whitespace-nowrap ${
+          hasMultiple ? "bottom-11" : "bottom-4"
+        }`}
         aria-hidden="true"
       >
         <Maximize2 className="w-3 h-3" />

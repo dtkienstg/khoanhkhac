@@ -118,6 +118,8 @@ export default function App() {
   const [isUploadOpen, setIsUploadOpen] = useState(false);
   const [postToEdit, setPostToEdit] = useState<MomentPost | null>(null);
   const [lightboxPost, setLightboxPost] = useState<MomentPost | null>(null);
+  const [lightboxInitialPhotoIndex, setLightboxInitialPhotoIndex] =
+    useState<number>(0);
   const [postToDelete, setPostToDelete] = useState<MomentPost | null>(null);
 
   // Scroll states
@@ -360,7 +362,9 @@ export default function App() {
     postId: string,
     patch: {
       imageUrl?: string;
+      imageUrls?: string[];
       storagePath?: string;
+      storagePaths?: string[];
       caption: string;
       hashtags: string[];
       style: CaptionStyle;
@@ -406,7 +410,11 @@ export default function App() {
     }
 
     try {
-      await deleteMomentInFirestore(postToDelete.id, postToDelete.storagePath);
+      await deleteMomentInFirestore(
+        postToDelete.id,
+        postToDelete.storagePath,
+        postToDelete.storagePaths
+      );
       setPostToDelete(null);
       showToast("Đã xóa khoảnh khắc khỏi Firebase.");
     } catch (err: unknown) {
@@ -565,7 +573,7 @@ export default function App() {
                       onChange={(e) => setSearchQuery(e.target.value)}
                       placeholder="Tìm caption, ngữ cảnh, #hashtag..."
                       aria-label="Tìm kiếm khoảnh khắc"
-                      className="w-full min-h-[44px] pl-10 pr-10 bg-white border border-[#E2DDD5] text-[13px] text-[#1C1B19] placeholder:text-[#8C8275] focus:outline-none focus:border-[#8A6B49]"
+                      className="w-full min-h-[44px] pl-10 pr-10 bg-white border border-[#E2DDD5] text-[16px] sm:text-[13px] text-[#1C1B19] placeholder:text-[#8C8275] focus:outline-none focus:border-[#8A6B49]"
                     />
                     {searchQuery && (
                       <button
@@ -580,9 +588,9 @@ export default function App() {
                   </div>
                 </div>
 
-                {/* Mood Style Filter Buttons */}
-                <div className="flex flex-wrap items-center justify-between gap-4">
-                  <div className="flex flex-wrap items-center gap-2">
+                {/* Mood Style Filter Buttons (horizontal swipeable rail on mobile) */}
+                <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 sm:gap-4">
+                  <div className="flex flex-nowrap sm:flex-wrap items-center gap-2 overflow-x-auto no-scrollbar pb-1 sm:pb-0 -mx-4 px-4 sm:mx-0 sm:px-0">
                     {MOOD_FILTERS.map((mood) => {
                       const active = selectedStyleFilter === mood;
                       return (
@@ -590,7 +598,7 @@ export default function App() {
                           key={mood}
                           type="button"
                           onClick={() => setSelectedStyleFilter(mood)}
-                          className={`min-h-[44px] px-4 text-[11px] font-medium tracking-[0.14em] uppercase border transition-colors cursor-pointer whitespace-nowrap ${
+                          className={`min-h-[44px] px-4 text-[11px] font-medium tracking-[0.14em] uppercase border transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                             active
                               ? "bg-[#1C1B19] border-[#1C1B19] text-white"
                               : "bg-white border-[#E2DDD5] text-[#1C1B19] hover:border-[#8A6B49]"
@@ -602,10 +610,10 @@ export default function App() {
                     })}
                   </div>
 
-                  {/* Quick Hashtag Selector */}
+                  {/* Quick Hashtag Selector (horizontal swipeable rail on mobile) */}
                   {allHashtags.length > 0 && (
-                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px]">
-                      <span className="text-[10px] tracking-[0.14em] uppercase text-[#8C8275]">
+                    <div className="flex flex-nowrap sm:flex-wrap items-center gap-x-3.5 gap-y-1 text-[12px] overflow-x-auto no-scrollbar pb-1 sm:pb-0 -mx-4 px-4 sm:mx-0 sm:px-0">
+                      <span className="text-[10px] tracking-[0.14em] uppercase text-[#8C8275] shrink-0">
                         Thẻ:
                       </span>
                       {allHashtags.map((tag) => {
@@ -616,7 +624,7 @@ export default function App() {
                             key={tag}
                             type="button"
                             onClick={() => handleJumpToHashtag(tag)}
-                            className={`min-h-[36px] py-1 transition-colors cursor-pointer ${
+                            className={`min-h-[40px] py-1 transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                               isTagActive
                                 ? "text-[#8A6B49] font-semibold underline underline-offset-4"
                                 : "text-[#8C8275] hover:text-[#1C1B19]"
@@ -727,7 +735,10 @@ export default function App() {
                       onDeleteComment={handleDeleteComment}
                       onRequestEdit={(target) => setPostToEdit(target)}
                       onRequestDelete={(target) => setPostToDelete(target)}
-                      onOpenLightbox={(target) => setLightboxPost(target)}
+                      onOpenLightbox={(target, photoIdx = 0) => {
+                        setLightboxInitialPhotoIndex(photoIdx);
+                        setLightboxPost(target);
+                      }}
                       onSelectHashtag={handleJumpToHashtag}
                       onCopySuccess={showToast}
                     />
@@ -806,7 +817,10 @@ export default function App() {
                     onDeleteComment={handleDeleteComment}
                     onRequestEdit={(target) => setPostToEdit(target)}
                     onRequestDelete={(target) => setPostToDelete(target)}
-                    onOpenLightbox={(target) => setLightboxPost(target)}
+                    onOpenLightbox={(target, photoIdx = 0) => {
+                      setLightboxInitialPhotoIndex(photoIdx);
+                      setLightboxPost(target);
+                    }}
                     onSelectHashtag={handleJumpToHashtag}
                     onCopySuccess={showToast}
                   />
@@ -964,6 +978,7 @@ export default function App() {
         return (
           <LightboxModal
             post={lightboxPost}
+            initialPhotoIndex={lightboxInitialPhotoIndex}
             currentIndex={safeIndex}
             totalCount={lightboxCollection.length}
             onPrev={() => {
@@ -971,11 +986,13 @@ export default function App() {
               const prevIdx =
                 (safeIndex - 1 + lightboxCollection.length) %
                 lightboxCollection.length;
+              setLightboxInitialPhotoIndex(0);
               setLightboxPost(lightboxCollection[prevIdx]);
             }}
             onNext={() => {
               if (lightboxCollection.length <= 1) return;
               const nextIdx = (safeIndex + 1) % lightboxCollection.length;
+              setLightboxInitialPhotoIndex(0);
               setLightboxPost(lightboxCollection[nextIdx]);
             }}
             onClose={() => setLightboxPost(null)}

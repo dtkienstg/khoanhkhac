@@ -9,7 +9,7 @@ import {
   Trash2,
   AlertCircle,
 } from "lucide-react";
-import { DEFAULT_SITE_CONTENT } from "../data/samplePosts";
+import { DEFAULT_SITE_CONTENT, normalizeAssetUrl } from "../data/samplePosts";
 import { SiteContent, SiteEditorTab } from "../types";
 import { compressImageToJpeg } from "../utils/imageProcessor";
 import { uploadHeroImageToStorage } from "../services/momentService";
@@ -168,7 +168,7 @@ export const SiteEditorModal: React.FC<SiteEditorModalProps> = ({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="lumina-modal-panel w-full max-w-3xl max-h-[94vh] bg-white border border-[#E2DDD5] flex flex-col overflow-hidden">
+      <div className="lumina-modal-panel w-full max-w-3xl max-h-[92dvh] sm:max-h-[94vh] bg-white border border-[#E2DDD5] flex flex-col overflow-hidden">
         {/* Header */}
         <div className="px-5 sm:px-7 py-4 border-b border-[#E2DDD5] bg-[#FAF9F6] flex items-center justify-between gap-4">
           <div>
@@ -193,7 +193,7 @@ export const SiteEditorModal: React.FC<SiteEditorModalProps> = ({
         </div>
 
         {/* Navigation Tabs */}
-        <div className="px-5 sm:px-7 border-b border-[#E2DDD5] bg-white flex items-center gap-4 overflow-x-auto">
+        <div className="px-5 sm:px-7 border-b border-[#E2DDD5] bg-white flex items-center gap-4 overflow-x-auto no-scrollbar">
           {TABS.map((t) => {
             const active = activeTab === t.key;
             return (
@@ -248,7 +248,7 @@ export const SiteEditorModal: React.FC<SiteEditorModalProps> = ({
                   onChange={(e) =>
                     setDraft((p) => ({ ...p, utilityBarText: e.target.value }))
                   }
-                  className="w-full min-h-[44px] px-3.5 border border-[#E2DDD5] bg-[#FAF9F6] text-[13px] text-[#1C1B19] focus:outline-none focus:border-[#8A6B49]"
+                  className="w-full min-h-[44px] px-3.5 border border-[#E2DDD5] bg-[#FAF9F6] text-[16px] sm:text-[13px] text-[#1C1B19] focus:outline-none focus:border-[#8A6B49]"
                 />
               </div>
             </div>
@@ -286,7 +286,11 @@ export const SiteEditorModal: React.FC<SiteEditorModalProps> = ({
 
                 <div className="aspect-[16/7] w-full bg-[#ECE8E0] overflow-hidden border border-[#E2DDD5]">
                   <img
-                    src={pendingHeroDataUrl || draft.heroImageUrl}
+                    src={
+                      pendingHeroDataUrl ||
+                      normalizeAssetUrl(draft.heroImageUrl) ||
+                      DEFAULT_SITE_CONTENT.heroImageUrl
+                    }
                     alt="Xem trước ảnh bìa Hero"
                     className="w-full h-full object-cover"
                   />
@@ -305,7 +309,7 @@ export const SiteEditorModal: React.FC<SiteEditorModalProps> = ({
                   onChange={(e) =>
                     setDraft((p) => ({ ...p, heroKicker: e.target.value }))
                   }
-                  className="w-full min-h-[44px] px-3.5 border border-[#E2DDD5] bg-[#FAF9F6] text-[13px] text-[#1C1B19] focus:outline-none focus:border-[#8A6B49]"
+                  className="w-full min-h-[44px] px-3.5 border border-[#E2DDD5] bg-[#FAF9F6] text-[16px] sm:text-[13px] text-[#1C1B19] focus:outline-none focus:border-[#8A6B49]"
                 />
               </div>
 
@@ -356,7 +360,7 @@ export const SiteEditorModal: React.FC<SiteEditorModalProps> = ({
                       heroSecondaryCta: e.target.value,
                     }))
                   }
-                  className="w-full min-h-[44px] px-3.5 border border-[#E2DDD5] bg-[#FAF9F6] text-[13px] text-[#1C1B19] focus:outline-none focus:border-[#8A6B49]"
+                  className="w-full min-h-[44px] px-3.5 border border-[#E2DDD5] bg-[#FAF9F6] text-[16px] sm:text-[13px] text-[#1C1B19] focus:outline-none focus:border-[#8A6B49]"
                 />
               </div>
             </div>
@@ -391,7 +395,7 @@ export const SiteEditorModal: React.FC<SiteEditorModalProps> = ({
                         maxLength={100}
                         value={item}
                         onChange={(e) => updateMarqueeItem(idx, e.target.value)}
-                        className="flex-1 min-h-[44px] px-3.5 border border-[#E2DDD5] bg-[#FAF9F6] text-[13px] text-[#1C1B19] focus:outline-none focus:border-[#8A6B49]"
+                        className="flex-1 min-h-[44px] px-3.5 border border-[#E2DDD5] bg-[#FAF9F6] text-[16px] sm:text-[13px] text-[#1C1B19] focus:outline-none focus:border-[#8A6B49]"
                       />
                       {draft.marqueeItems.length > 1 && (
                         <button
@@ -422,7 +426,7 @@ export const SiteEditorModal: React.FC<SiteEditorModalProps> = ({
                     onChange={(e) =>
                       setDraft((p) => ({ ...p, feedKicker: e.target.value }))
                     }
-                    className="w-full min-h-[44px] px-3.5 border border-[#E2DDD5] bg-[#FAF9F6] text-[13px] text-[#1C1B19] focus:outline-none focus:border-[#8A6B49]"
+                    className="w-full min-h-[44px] px-3.5 border border-[#E2DDD5] bg-[#FAF9F6] text-[16px] sm:text-[13px] text-[#1C1B19] focus:outline-none focus:border-[#8A6B49]"
                   />
                 </div>
                 <div>
@@ -456,7 +460,7 @@ export const SiteEditorModal: React.FC<SiteEditorModalProps> = ({
                     onChange={(e) =>
                       setDraft((p) => ({ ...p, galleryKicker: e.target.value }))
                     }
-                    className="w-full min-h-[44px] px-3.5 border border-[#E2DDD5] bg-[#FAF9F6] text-[13px] text-[#1C1B19] focus:outline-none focus:border-[#8A6B49]"
+                    className="w-full min-h-[44px] px-3.5 border border-[#E2DDD5] bg-[#FAF9F6] text-[16px] sm:text-[13px] text-[#1C1B19] focus:outline-none focus:border-[#8A6B49]"
                   />
                 </div>
                 <div>
@@ -490,7 +494,7 @@ export const SiteEditorModal: React.FC<SiteEditorModalProps> = ({
                     onChange={(e) =>
                       setDraft((p) => ({ ...p, statsKicker: e.target.value }))
                     }
-                    className="w-full min-h-[44px] px-3.5 border border-[#E2DDD5] bg-[#FAF9F6] text-[13px] text-[#1C1B19] focus:outline-none focus:border-[#8A6B49]"
+                    className="w-full min-h-[44px] px-3.5 border border-[#E2DDD5] bg-[#FAF9F6] text-[16px] sm:text-[13px] text-[#1C1B19] focus:outline-none focus:border-[#8A6B49]"
                   />
                 </div>
                 <div>
@@ -526,7 +530,7 @@ export const SiteEditorModal: React.FC<SiteEditorModalProps> = ({
                   onChange={(e) =>
                     setDraft((p) => ({ ...p, footerTagline: e.target.value }))
                   }
-                  className="w-full min-h-[44px] px-3.5 border border-[#E2DDD5] bg-[#FAF9F6] text-[13px] text-[#1C1B19] focus:outline-none focus:border-[#8A6B49]"
+                  className="w-full min-h-[44px] px-3.5 border border-[#E2DDD5] bg-[#FAF9F6] text-[16px] sm:text-[13px] text-[#1C1B19] focus:outline-none focus:border-[#8A6B49]"
                 />
               </div>
 
@@ -542,7 +546,7 @@ export const SiteEditorModal: React.FC<SiteEditorModalProps> = ({
                   onChange={(e) =>
                     setDraft((p) => ({ ...p, footerNote: e.target.value }))
                   }
-                  className="w-full min-h-[44px] px-3.5 border border-[#E2DDD5] bg-[#FAF9F6] text-[13px] text-[#1C1B19] focus:outline-none focus:border-[#8A6B49]"
+                  className="w-full min-h-[44px] px-3.5 border border-[#E2DDD5] bg-[#FAF9F6] text-[16px] sm:text-[13px] text-[#1C1B19] focus:outline-none focus:border-[#8A6B49]"
                 />
               </div>
             </div>

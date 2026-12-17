@@ -233,16 +233,25 @@
   }
 }
 
-/* Tactile Like & Save Elastic Micro-Interactions */
+/* Hide horizontal scrollbars while keeping touch swipe smooth */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+/* Tactile Like & Save Elastic Micro-Interactions + Heart Burst Ring */
 @keyframes lumina-elastic-pop {
   0% {
     transform: scale(1);
   }
   35% {
-    transform: scale(1.38);
+    transform: scale(1.42);
   }
   65% {
-    transform: scale(0.92);
+    transform: scale(0.9);
   }
   100% {
     transform: scale(1);
@@ -250,7 +259,51 @@
 }
 
 .lumina-pop-active {
-  animation: lumina-elastic-pop 0.42s cubic-bezier(0.16, 1, 0.3, 1);
+  animation: lumina-elastic-pop 0.44s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@keyframes lumina-heart-burst {
+  0% {
+    transform: scale(0.6);
+    opacity: 0.85;
+  }
+  100% {
+    transform: scale(2.15);
+    opacity: 0;
+  }
+}
+
+.lumina-heart-ring {
+  position: absolute;
+  inset: -4px;
+  border-radius: 9999px;
+  border: 1.5px solid #8A6B49;
+  pointer-events: none;
+  animation: lumina-heart-burst 0.46s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+/* Desktop architectural card hover elevation */
+@media (hover: hover) and (pointer: fine) {
+  .lumina-card-hover.is-visible:hover {
+    transform: translate3d(0, -4px, 0);
+  }
+}
+
+/* Hairline section rule reveal */
+@keyframes lumina-rule-expand {
+  0% {
+    transform: scaleX(0);
+    opacity: 0.25;
+  }
+  100% {
+    transform: scaleX(1);
+    opacity: 1;
+  }
+}
+
+.lumina-line-draw {
+  transform-origin: left;
+  animation: lumina-rule-expand 0.9s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
 /* Touch/click ripple wave */
@@ -283,7 +336,8 @@
   transform: translate3d(0, 56px, 0) scale(0.96);
   transition:
     opacity 0.78s cubic-bezier(0.16, 1, 0.3, 1),
-    transform 0.9s cubic-bezier(0.16, 1, 0.3, 1);
+    transform 0.9s cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 0.35s ease;
   transition-delay: calc(var(--reveal-index, 0) * 80ms);
   will-change: transform, opacity;
 }
@@ -322,7 +376,7 @@
   animation: lumina-lightbox-glide 0.45s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
-/* Modal / sheet entrance */
+/* Modal / mobile bottom-sheet entrance */
 @keyframes lumina-modal-in {
   0% {
     opacity: 0;
@@ -334,8 +388,25 @@
   }
 }
 
+@keyframes lumina-sheet-up {
+  0% {
+    opacity: 0.4;
+    transform: translate3d(0, 42px, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
 .lumina-modal-panel {
   animation: lumina-modal-in 0.32s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@media (max-width: 639px) {
+  .lumina-modal-panel {
+    animation: lumina-sheet-up 0.32s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  }
 }
 
 /* Respect prefers-reduced-motion */
@@ -348,6 +419,8 @@
   .lumina-scroll-cue-bar,
   .lumina-hero-stagger,
   .lumina-pop-active,
+  .lumina-heart-ring,
+  .lumina-line-draw,
   .lumina-lightbox-enter {
     animation: none !important;
   }

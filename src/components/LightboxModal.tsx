@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   X,
   ZoomIn,
@@ -8,11 +8,13 @@ import {
   Play,
   Pause,
 } from "lucide-react";
+import { getPostImages } from "../data/samplePosts";
 import { MomentPost } from "../types";
 import { formatVietnameseDate } from "../utils/storage";
 
 interface LightboxModalProps {
   post: MomentPost | null;
+  initialPhotoIndex?: number;
   currentIndex: number;
   totalCount: number;
   onPrev: () => void;
@@ -22,23 +24,58 @@ interface LightboxModalProps {
 
 export const LightboxModal: React.FC<LightboxModalProps> = ({
   post,
+  initialPhotoIndex = 0,
   currentIndex,
   totalCount,
   onPrev,
   onNext,
   onClose,
 }) => {
+  const [photoIndex, setPhotoIndex] = useState(initialPhotoIndex);
   const [isZoomed, setIsZoomed] = useState(false);
   const [isSlideshow, setIsSlideshow] = useState(false);
   const [zoomOrigin, setZoomOrigin] = useState<{ x: number; y: number }>({
     x: 50,
     y: 50,
   });
+  const touchStartRef = useRef<{ x: number; y: number } | null>(null);
+  const swipeTriggeredRef = useRef(false);
+
+  const postImages = post ? getPostImages(post) : [];
+  const safePhotoIndex = Math.min(
+    photoIndex,
+    Math.max(0, postImages.length - 1)
+  );
+  const activeImageUrl = postImages[safePhotoIndex] || post?.imageUrl || "";
+  const canNavigate = totalCount > 1 || postImages.length > 1;
 
   useEffect(() => {
+    setPhotoIndex(initialPhotoIndex);
     setIsZoomed(false);
     setZoomOrigin({ x: 50, y: 50 });
-  }, [post?.id]);
+  }, [post?.id, initialPhotoIndex]);
+
+  const handleStepPrev = useCallback(() => {
+    setIsZoomed(false);
+    if (safePhotoIndex > 0) {
+      setPhotoIndex((p) => p - 1);
+    } else if (totalCount > 1) {
+      onPrev();
+    } else if (postImages.length > 1) {
+      setPhotoIndex(postImages.length - 1);
+    }
+  }, [safePhotoIndex, totalCount, postImages.length, onPrev]);
+
+  const handleStepNext = useCallback(() => {
+    setIsZoomed(false);
+    if (safePhotoIndex + 1 < postImages.length) {
+      setPhotoIndex((p) => p + 1);
+    } else if (totalCount > 1) {
+      onNext();
+    } else if (postImages.length > 1) {
+      setPhotoIndex(0);
+    }
+  }, [safePhotoIndex, postImages.length, totalCount, onNext]);
 
   useEffect(() => {
     if (!post) {
@@ -47,8 +84,8 @@ export const LightboxModal: React.FC<LightboxModalProps> = ({
     }
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") onClose();
-      if (e.key === "ArrowLeft" && totalCount > 1) onPrev();
-      if (e.key === "ArrowRight" && totalCount > 1) onNext();
+      if (e.key === "ArrowLeft" && canNavigate) handleStepPrev();
+      if (e.key === "ArrowRight" && canNavigate) handleStepNext();
     };
     document.body.style.overflow = "hidden";
     window.addEventListener("keydown", onKeyDown);
@@ -56,19 +93,20 @@ export const LightboxModal: React.FC<LightboxModalProps> = ({
       document.body.style.overflow = "";
       window.removeEventListener("keydown", onKeyDown);
     };
-  }, [post, totalCount, onPrev, onNext, onClose]);
+  }, [post, canNavigate, handleStepPrev, handleStepNext, onClose]);
 
   useEffect(() => {
-    if (!post || !isSlideshow || totalCount <= 1) return;
+    if (!post || !isSlideshow || !canNavigate) return;
     const timer = window.setInterval(() => {
-      onNext();
+      handleStepNext();
     }, 4500);
     return () => window.clearInterval(timer);
-  }, [post, isSlideshow, totalCount, onNext]);
+  }, [post, isSlideshow, canNavigate, handleStepNext]);
 
   if (!post) return null;
 
   const handleImageClick = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (swipeTriggeredRef.current) return;
     setIsSlideshow(false);
     const rect = e.currentTarget.getBoundingClientRect();
     const xPct = Math.max(
@@ -88,6 +126,32 @@ export const LightboxModal: React.FC<LightboxModalProps> = ({
     }
   };
 
+  const handleTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
+    if (isZoomed || !canNavigate || e.touches.length !== 1) return;
+    touchStartRef.current = {
+      x: e.touches[0].clientX,
+      y: e.touches[0].clientY,
+    };
+    swipeTriggeredRef.current = false;
+  };
+
+  const handleTouchEnd = (e: React.TouchEvent<HTMLDivElement>) => {
+    if (isZoomed || !touchStartRef.current) return;
+    const end = e.changedTouches[0];
+    const dx = end ? end.clientX - touchStartRef.current.x : 0;
+    const dy = end ? end.clientY - touchStartRef.current.y : 0;
+    touchStartRef.current = null;
+    if (Math.abs(dx) > 42 && Math.abs(dx) > Math.abs(dy)) {
+      swipeTriggeredRef.current = true;
+      setIsSlideshow(false);
+      if (dx < 0) handleStepNext();
+      else handleStepPrev();
+      window.setTimeout(() => {
+        swipeTriggeredRef.current = false;
+      }, 240);
+    }
+  };
+
   return (
     <div
       className="fixed inset-0 z-50 bg-[#141311]/95 backdrop-blur-xs flex flex-col justify-between p-4 sm:p-8 pt-safe pb-safe"
@@ -100,24 +164,34 @@ export const LightboxModal: React.FC<LightboxModalProps> = ({
     >
       {/* Top Bar */}
       <div className="flex flex-wrap items-center justify-between gap-3 text-[#F5F3EF]">
-        <div className="flex items-center gap-3 text-[11px] tracking-[0.16em] uppercase text-[#C9C2B8]">
+        <div className="flex flex-wrap items-center gap-2.5 text-[11px] tracking-[0.16em] uppercase text-[#C9C2B8]">
           {totalCount > 1 && (
             <>
               <span className="tabular-nums text-white font-medium">
-                {currentIndex + 1} / {totalCount}
+                Bài {currentIndex + 1}/{totalCount}
+              </span>
+              <span aria-hidden="true">·</span>
+            </>
+          )}
+          {postImages.length > 1 && (
+            <>
+              <span className="tabular-nums text-[#C89B6E] font-medium">
+                Ảnh {safePhotoIndex + 1}/{postImages.length}
               </span>
               <span aria-hidden="true">·</span>
             </>
           )}
           <span>{post.context}</span>
-          <span aria-hidden="true">·</span>
-          <span className="tabular-nums">
+          <span aria-hidden="true" className="hidden sm:inline">
+            ·
+          </span>
+          <span className="tabular-nums hidden sm:inline">
             {formatVietnameseDate(post.createdAt)}
           </span>
         </div>
 
         <div className="flex items-center gap-2">
-          {totalCount > 1 && (
+          {canNavigate && (
             <button
               type="button"
               onClick={() => {
@@ -133,12 +207,12 @@ export const LightboxModal: React.FC<LightboxModalProps> = ({
               {isSlideshow ? (
                 <>
                   <Pause className="w-3.5 h-3.5" />
-                  <span>Tạm dừng</span>
+                  <span className="hidden sm:inline">Tạm dừng</span>
                 </>
               ) : (
                 <>
                   <Play className="w-3.5 h-3.5" />
-                  <span>Trình chiếu</span>
+                  <span className="hidden sm:inline">Trình chiếu</span>
                 </>
               )}
             </button>
@@ -176,35 +250,39 @@ export const LightboxModal: React.FC<LightboxModalProps> = ({
         </div>
       </div>
 
-      {/* Image Viewport with Prev/Next & click-position zoom */}
-      <div className="flex-1 flex items-center justify-center gap-2 sm:gap-5 my-4 overflow-hidden relative">
-        {totalCount > 1 && (
+      {/* Image Viewport with Prev/Next & touch swipe */}
+      <div
+        className="flex-1 flex items-center justify-center gap-2 sm:gap-5 my-3 overflow-hidden relative"
+        onTouchStart={handleTouchStart}
+        onTouchEnd={handleTouchEnd}
+      >
+        {canNavigate && (
           <button
             type="button"
             onClick={() => {
               setIsSlideshow(false);
-              onPrev();
+              handleStepPrev();
             }}
             aria-label="Ảnh trước"
-            className="min-h-[48px] min-w-[44px] sm:min-w-[48px] border border-white/20 hover:border-white bg-black/35 text-white inline-flex items-center justify-center transition-colors cursor-pointer shrink-0 z-10"
+            className="hidden sm:inline-flex min-h-[48px] min-w-[48px] border border-white/20 hover:border-white bg-black/35 text-white items-center justify-center transition-colors cursor-pointer shrink-0 z-10"
           >
             <ChevronLeft className="w-5 h-5" />
           </button>
         )}
 
         <div
-          key={post.id}
+          key={`${post.id}-${safePhotoIndex}`}
           onClick={handleImageClick}
-          className={`lumina-lightbox-enter relative max-w-5xl max-h-[70vh] overflow-hidden border border-white/15 bg-black/40 select-none ${
+          className={`lumina-lightbox-enter relative max-w-5xl max-h-[64vh] sm:max-h-[70vh] overflow-hidden border border-white/15 bg-black/40 select-none ${
             isZoomed ? "cursor-zoom-out" : "cursor-zoom-in"
           }`}
-          title="Bấm trực tiếp vào ảnh để phóng to hoặc thu nhỏ tại điểm chạm"
+          title="Chạm trực tiếp vào ảnh để phóng to hoặc thu nhỏ tại điểm chạm"
         >
           <img
-            src={post.imageUrl}
+            src={activeImageUrl}
             alt={post.caption}
             referrerPolicy="no-referrer"
-            className="max-h-[70vh] w-auto object-contain transition-transform duration-300 ease-out"
+            className="max-h-[64vh] sm:max-h-[70vh] w-auto object-contain transition-transform duration-300 ease-out"
             style={{
               transform: isZoomed ? "scale(2.15)" : "scale(1)",
               transformOrigin: `${zoomOrigin.x}% ${zoomOrigin.y}%`,
@@ -212,30 +290,59 @@ export const LightboxModal: React.FC<LightboxModalProps> = ({
           />
         </div>
 
-        {totalCount > 1 && (
+        {canNavigate && (
           <button
             type="button"
             onClick={() => {
               setIsSlideshow(false);
-              onNext();
+              handleStepNext();
             }}
             aria-label="Ảnh tiếp theo"
-            className="min-h-[48px] min-w-[44px] sm:min-w-[48px] border border-white/20 hover:border-white bg-black/35 text-white inline-flex items-center justify-center transition-colors cursor-pointer shrink-0 z-10"
+            className="hidden sm:inline-flex min-h-[48px] min-w-[48px] border border-white/20 hover:border-white bg-black/35 text-white items-center justify-center transition-colors cursor-pointer shrink-0 z-10"
           >
             <ChevronRight className="w-5 h-5" />
           </button>
         )}
       </div>
 
-      {/* Bottom Caption & Swatches */}
+      {/* Bottom Thumbnails (when multi-photo), Caption & Swatches */}
       <div className="max-w-4xl mx-auto w-full text-center space-y-3">
-        <p className="font-serif italic text-[20px] sm:text-[24px] text-white/95 leading-snug">
+        {postImages.length > 1 && (
+          <div className="flex items-center justify-center gap-2 overflow-x-auto no-scrollbar py-1">
+            {postImages.map((imgUrl, idx) => (
+              <button
+                key={`${idx}-${imgUrl.slice(0, 24)}`}
+                type="button"
+                onClick={() => {
+                  setIsSlideshow(false);
+                  setIsZoomed(false);
+                  setPhotoIndex(idx);
+                }}
+                aria-label={`Xem khung ${idx + 1}`}
+                className={`shrink-0 w-12 h-9 border overflow-hidden transition-all cursor-pointer ${
+                  idx === safePhotoIndex
+                    ? "border-[#C89B6E] scale-105 opacity-100"
+                    : "border-white/20 opacity-55 hover:opacity-90"
+                }`}
+              >
+                <img
+                  src={imgUrl}
+                  alt={`Thu nhỏ ${idx + 1}`}
+                  referrerPolicy="no-referrer"
+                  className="w-full h-full object-cover"
+                />
+              </button>
+            ))}
+          </div>
+        )}
+
+        <p className="font-serif italic text-[18px] sm:text-[24px] text-white/95 leading-snug line-clamp-3">
           “{post.caption}”
         </p>
 
-        <div className="flex flex-wrap items-center justify-center gap-4 text-[11px] text-[#C9C2B8]">
+        <div className="flex flex-wrap items-center justify-center gap-3 sm:gap-4 text-[11px] text-[#C9C2B8]">
           <span>
-            Chạm trực tiếp vào ảnh để phóng to tại vị trí chạm · Dùng phím ← → để chuyển ảnh
+            Chạm vào ảnh để phóng to · Vuốt hoặc bấm ← → để chuyển ảnh
           </span>
           <span aria-hidden="true">·</span>
           <div className="inline-flex items-center gap-2">

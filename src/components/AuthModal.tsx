@@ -270,7 +270,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-[#1C1B19]/65 backdrop-blur-xs flex items-center justify-center p-4"
+      className="fixed inset-0 z-50 bg-[#1C1B19]/65 backdrop-blur-xs flex items-end sm:items-center justify-center sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="auth-modal-title"
@@ -278,7 +278,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="lumina-modal-panel w-full max-w-md bg-white border border-[#E2DDD5] overflow-hidden max-h-[92vh] flex flex-col">
+      <div className="lumina-modal-panel w-full max-w-md bg-white border border-[#E2DDD5] overflow-hidden max-h-[92dvh] flex flex-col">
         {/* Header */}
         <div className="px-6 py-5 border-b border-[#E2DDD5] bg-[#FAF9F6] flex items-start justify-between gap-4 shrink-0">
           <div>
@@ -362,7 +362,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                       value={linkPassword}
                       onChange={(e) => setLinkPassword(e.target.value)}
                       placeholder="Nhập mật khẩu liên kết..."
-                      className="flex-1 min-w-0 min-h-[42px] px-3 border border-[#E2DDD5] bg-[#FAF9F6] text-[13px] text-[#1C1B19] focus:outline-none focus:border-[#8A6B49]"
+                      className="flex-1 min-w-0 min-h-[44px] px-3 border border-[#E2DDD5] bg-[#FAF9F6] text-[16px] sm:text-[13px] text-[#1C1B19] focus:outline-none focus:border-[#8A6B49]"
                     />
                     <button
                       type="submit"
@@ -447,7 +447,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                     value={username}
                     onChange={(e) => setUsername(e.target.value)}
                     required
-                    className="w-full min-h-[44px] px-3.5 border border-[#E2DDD5] bg-[#FAF9F6] text-[14px] text-[#1C1B19] focus:outline-none focus:border-[#8A6B49]"
+                    className="w-full min-h-[44px] px-3.5 border border-[#E2DDD5] bg-[#FAF9F6] text-[16px] sm:text-[14px] text-[#1C1B19] focus:outline-none focus:border-[#8A6B49]"
                   />
                 </div>
 
@@ -468,7 +468,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                     onChange={(e) => setPassword(e.target.value)}
                     required
                     placeholder="Nhập mật khẩu quản trị..."
-                    className="w-full min-h-[44px] px-3.5 border border-[#E2DDD5] bg-[#FAF9F6] text-[14px] text-[#1C1B19] focus:outline-none focus:border-[#8A6B49]"
+                    className="w-full min-h-[44px] px-3.5 border border-[#E2DDD5] bg-[#FAF9F6] text-[16px] sm:text-[14px] text-[#1C1B19] focus:outline-none focus:border-[#8A6B49]"
                   />
                 </div>
 
@@ -488,7 +488,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                       onChange={(e) => setConfirmPassword(e.target.value)}
                       required
                       placeholder="Nhập lại mật khẩu..."
-                      className="w-full min-h-[44px] px-3.5 border border-[#E2DDD5] bg-[#FAF9F6] text-[14px] text-[#1C1B19] focus:outline-none focus:border-[#8A6B49]"
+                      className="w-full min-h-[44px] px-3.5 border border-[#E2DDD5] bg-[#FAF9F6] text-[16px] sm:text-[14px] text-[#1C1B19] focus:outline-none focus:border-[#8A6B49]"
                     />
                   </div>
                 )}

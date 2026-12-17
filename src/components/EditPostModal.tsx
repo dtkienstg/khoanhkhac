@@ -1,13 +1,25 @@
 import React, { useEffect, useRef, useState } from "react";
-import { X, Save, Loader2, Upload, AlertCircle } from "lucide-react";
+import {
+  X,
+  Save,
+  Loader2,
+  AlertCircle,
+  Plus,
+  Trash2,
+  Star,
+} from "lucide-react";
+import { getPostImages } from "../data/samplePosts";
 import {
   CaptionStyle,
   DetectedContext,
   MomentPost,
   VisualAnalysis,
 } from "../types";
-import { analyzeImageVisuals, compressImageToJpeg } from "../utils/imageProcessor";
-import { uploadMomentImageToStorage } from "../services/momentService";
+import {
+  analyzeMultipleImageVisuals,
+  compressImageToJpeg,
+} from "../utils/imageProcessor";
+import { resolveMomentMediaForSave } from "../services/momentService";
 
 interface EditPostModalProps {
   post: MomentPost | null;
@@ -17,7 +29,9 @@ interface EditPostModalProps {
     postId: string,
     patch: {
       imageUrl?: string;
+      imageUrls?: string[];
       storagePath?: string;
+      storagePaths?: string[];
       caption: string;
       hashtags: string[];
       style: CaptionStyle;
@@ -29,6 +43,13 @@ interface EditPostModalProps {
   ) => Promise<void>;
 }
 
+interface EditableMediaItem {
+  id: string;
+  src: string;
+  storagePath?: string;
+}
+
+const MAX_PHOTOS = 8;
 const STYLES: CaptionStyle[] = ["Thơ mộng", "Hài hước", "Tối giản", "Tích cực"];
 const CONTEXTS: DetectedContext[] = [
   "Cà phê",
@@ -53,11 +74,8 @@ export const EditPostModal: React.FC<EditPostModalProps> = ({
   const [locationLabel, setLocationLabel] = useState("");
   const [likesCount, setLikesCount] = useState<number>(0);
 
-  const [replacementDataUrl, setReplacementDataUrl] = useState<string | null>(
-    null
-  );
-  const [replacementVisuals, setReplacementVisuals] =
-    useState<VisualAnalysis | null>(null);
+  const [mediaItems, setMediaItems] = useState<EditableMediaItem[]>([]);
+  const [mediaDirty, setMediaDirty] = useState(false);
   const [isProcessingImg, setIsProcessingImg] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState("");
@@ -70,8 +88,17 @@ export const EditPostModal: React.FC<EditPostModalProps> = ({
     setContext(post.context);
     setLocationLabel(post.locationLabel ?? "");
     setLikesCount(post.likes);
-    setReplacementDataUrl(null);
-    setReplacementVisuals(null);
+
+    const imgs = getPostImages(post);
+    const paths = post.storagePaths ?? (post.storagePath ? [post.storagePath] : []);
+    setMediaItems(
+      imgs.map((src, idx) => ({
+        id: `ed_${idx}_${post.id}`,
+        src,
+        storagePath: paths[idx],
+      }))
+    );
+    setMediaDirty(false);
     setErrorMsg("");
   }, [post]);
 
@@ -90,26 +117,32 @@ export const EditPostModal: React.FC<EditPostModalProps> = ({
 
   if (!post) return null;
 
-  const handleSelectReplacement = async (
-    e: React.ChangeEvent<HTMLInputElement>
-  ) => {
-    const file = e.target.files?.[0];
+  const handleAddPhotos = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files ?? []).filter((f) =>
+      f.type.startsWith("image/")
+    );
     e.target.value = "";
-    if (!file) return;
-    if (!file.type.startsWith("image/")) {
-      setErrorMsg("Vui lòng chọn tệp ảnh hợp lệ.");
+    if (files.length === 0) return;
+
+    const remaining = MAX_PHOTOS - mediaItems.length;
+    if (remaining <= 0) {
+      setErrorMsg(`Tối đa ${MAX_PHOTOS} ảnh cho mỗi khoảnh khắc.`);
       return;
     }
+
     setErrorMsg("");
     setIsProcessingImg(true);
     try {
-      const compressed = await compressImageToJpeg(file, 1200, 0.8);
-      const visuals = await analyzeImageVisuals(compressed.dataUrl);
-      setReplacementDataUrl(compressed.dataUrl);
-      setReplacementVisuals({
-        ...visuals,
-        visualNote: post.visualAnalysis.visualNote,
-      });
+      const added: EditableMediaItem[] = [];
+      for (const file of files.slice(0, remaining)) {
+        const compressed = await compressImageToJpeg(file, 1200, 0.8);
+        added.push({
+          id: `new_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          src: compressed.dataUrl,
+        });
+      }
+      setMediaItems((prev) => [...prev, ...added]);
+      setMediaDirty(true);
     } catch (err: unknown) {
       setErrorMsg(
         err instanceof Error ? err.message : "Không thể xử lý ảnh mới."
@@ -117,6 +150,19 @@ export const EditPostModal: React.FC<EditPostModalProps> = ({
     } finally {
       setIsProcessingImg(false);
     }
+  };
+
+  const handleRemoveMedia = (idx: number) => {
+    if (mediaItems.length <= 1) return;
+    setMediaItems((prev) => prev.filter((_, i) => i !== idx));
+    setMediaDirty(true);
+  };
+
+  const handlePromoteMedia = (idx: number) => {
+    if (idx <= 0 || idx >= mediaItems.length) return;
+    const picked = mediaItems[idx];
+    setMediaItems((prev) => [picked, ...prev.filter((_, i) => i !== idx)]);
+    setMediaDirty(true);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -138,32 +184,53 @@ export const EditPostModal: React.FC<EditPostModalProps> = ({
     setErrorMsg("");
     try {
       let imageUrl: string | undefined;
+      let imageUrls: string[] | undefined;
       let storagePath: string | undefined;
-      if (replacementDataUrl) {
+      let storagePaths: string[] | undefined;
+      let nextVisuals: VisualAnalysis | undefined;
+
+      if (mediaDirty && mediaItems.length > 0) {
         if (!firebaseUid) {
           throw new Error(
-            "Vui lòng xác thực tài khoản quản trị Firebase trong mục Đăng nhập để tải ảnh mới."
+            "Vui lòng xác thực tài khoản quản trị Firebase trong mục Đăng nhập để cập nhật ảnh."
           );
         }
-        const uploaded = await uploadMomentImageToStorage(
-          replacementDataUrl,
-          `${post.id}_rev_${Date.now()}`,
+        const mediaResult = await resolveMomentMediaForSave(
+          mediaItems.map((m) => ({ src: m.src, storagePath: m.storagePath })),
+          `${post.id}_rev`,
           firebaseUid
         );
-        imageUrl = uploaded.imageUrl;
-        storagePath = uploaded.storagePath;
+        imageUrl = mediaResult.imageUrl;
+        imageUrls = mediaResult.imageUrls;
+        storagePath = mediaResult.storagePath;
+        storagePaths = mediaResult.storagePaths;
+
+        const hasNewLocalImage = mediaItems.some((m) =>
+          m.src.startsWith("data:")
+        );
+        if (hasNewLocalImage) {
+          const computed = await analyzeMultipleImageVisuals(
+            mediaItems.map((m) => m.src)
+          );
+          nextVisuals = {
+            ...computed,
+            visualNote: post.visualAnalysis.visualNote,
+          };
+        }
       }
 
       await onSave(post.id, {
         imageUrl,
+        imageUrls,
         storagePath,
+        storagePaths,
         caption: trimmed,
         hashtags: parsedTags,
         style,
         context,
         locationLabel: locationLabel.trim() || undefined,
         likes: Math.max(0, Math.floor(likesCount)),
-        visualAnalysis: replacementVisuals ?? undefined,
+        visualAnalysis: nextVisuals,
       });
       onClose();
     } catch (err: unknown) {
@@ -185,8 +252,8 @@ export const EditPostModal: React.FC<EditPostModalProps> = ({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="lumina-modal-panel w-full max-w-2xl max-h-[92vh] bg-white border border-[#E2DDD5] flex flex-col overflow-hidden">
-        <div className="px-6 py-4 border-b border-[#E2DDD5] bg-[#FAF9F6] flex items-center justify-between gap-4">
+      <div className="lumina-modal-panel w-full max-w-2xl max-h-[92dvh] bg-white border border-[#E2DDD5] flex flex-col overflow-hidden">
+        <div className="px-5 sm:px-6 py-4 border-b border-[#E2DDD5] bg-[#FAF9F6] flex items-center justify-between gap-4">
           <div>
             <p className="text-[10px] tracking-[0.18em] uppercase text-[#8C8275]">
               Biên tập viên · Lumina
@@ -210,39 +277,80 @@ export const EditPostModal: React.FC<EditPostModalProps> = ({
 
         <form
           onSubmit={handleSubmit}
-          className="p-6 space-y-5 overflow-y-auto pb-safe"
+          className="p-5 sm:p-6 space-y-5 overflow-y-auto pb-safe"
         >
-          {/* Photo Replacement */}
+          {/* Multi-photo gallery editor */}
           <input
             ref={fileRef}
             type="file"
             accept="image/*"
-            onChange={handleSelectReplacement}
+            multiple
+            onChange={handleAddPhotos}
             className="hidden"
           />
-          <div className="border border-[#E2DDD5] bg-[#FAF9F6] p-3.5 flex flex-col sm:flex-row sm:items-center gap-4">
-            <img
-              src={replacementDataUrl || post.imageUrl}
-              alt="Ảnh bài viết"
-              className="w-full sm:w-32 aspect-[4/3] object-cover border border-[#E2DDD5] shrink-0"
-            />
-            <div className="flex-1 space-y-2">
-              <p className="text-[12px] text-[#8C8275]">
-                Thay thế ảnh mới cho khoảnh khắc này (tự động nén 1200px &amp; phân tích màu lại).
-              </p>
-              <button
-                type="button"
-                onClick={() => fileRef.current?.click()}
-                disabled={isProcessingImg}
-                className="min-h-[40px] px-4 border border-[#E2DDD5] bg-white hover:border-[#8A6B49] text-[11px] font-medium tracking-[0.14em] uppercase inline-flex items-center gap-2 transition-colors cursor-pointer"
-              >
-                {isProcessingImg ? (
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                ) : (
-                  <Upload className="w-3.5 h-3.5" />
-                )}
-                <span>Đổi ảnh khác</span>
-              </button>
+          <div className="border border-[#E2DDD5] bg-[#FAF9F6] p-3.5 space-y-3">
+            <div className="flex items-center justify-between gap-3">
+              <span className="text-[10px] tracking-[0.16em] uppercase text-[#8C8275]">
+                Bộ ảnh bài viết ({mediaItems.length}/{MAX_PHOTOS})
+              </span>
+              {mediaItems.length < MAX_PHOTOS && (
+                <button
+                  type="button"
+                  onClick={() => fileRef.current?.click()}
+                  disabled={isProcessingImg}
+                  className="min-h-[40px] px-3.5 border border-[#E2DDD5] bg-white hover:border-[#8A6B49] text-[11px] font-medium tracking-[0.12em] uppercase inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                >
+                  {isProcessingImg ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Plus className="w-3.5 h-3.5" />
+                  )}
+                  <span>Thêm ảnh</span>
+                </button>
+              )}
+            </div>
+
+            <div className="flex items-center gap-2.5 overflow-x-auto no-scrollbar pb-1">
+              {mediaItems.map((item, idx) => (
+                <div
+                  key={item.id}
+                  className={`relative shrink-0 w-28 aspect-[4/3] border overflow-hidden ${
+                    idx === 0 ? "border-[#8A6B49]" : "border-[#E2DDD5]"
+                  }`}
+                >
+                  <img
+                    src={item.src}
+                    alt={`Ảnh ${idx + 1}`}
+                    referrerPolicy="no-referrer"
+                    className="w-full h-full object-cover"
+                  />
+                  {idx === 0 ? (
+                    <span className="absolute bottom-1 left-1 bg-[#8A6B49] text-white px-1.5 py-0.5 text-[9px] tracking-[0.1em] uppercase inline-flex items-center gap-1">
+                      <Star className="w-2.5 h-2.5 fill-white" />
+                      Bìa
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => handlePromoteMedia(idx)}
+                      className="absolute bottom-1 left-1 bg-[#1C1B19]/80 hover:bg-[#8A6B49] text-white px-1.5 py-0.5 text-[9px] tracking-[0.08em] uppercase cursor-pointer"
+                    >
+                      Đặt bìa
+                    </button>
+                  )}
+
+                  {mediaItems.length > 1 && (
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveMedia(idx)}
+                      aria-label={`Xóa ảnh ${idx + 1}`}
+                      className="absolute top-1 right-1 w-6 h-6 bg-[#1C1B19]/80 hover:bg-[#8B2E2E] text-white flex items-center justify-center cursor-pointer"
+                    >
+                      <Trash2 className="w-3 h-3" />
+                    </button>
+                  )}
+                </div>
+              ))}
             </div>
           </div>
 
@@ -289,13 +397,13 @@ export const EditPostModal: React.FC<EditPostModalProps> = ({
             <span className="block text-[10px] tracking-[0.16em] uppercase text-[#8C8275] mb-2">
               Ngữ cảnh
             </span>
-            <div className="flex flex-wrap gap-2">
+            <div className="flex flex-nowrap sm:flex-wrap gap-2 overflow-x-auto no-scrollbar pb-1 sm:pb-0">
               {CONTEXTS.map((c) => (
                 <button
                   key={c}
                   type="button"
                   onClick={() => setContext(c)}
-                  className={`min-h-[40px] px-3.5 text-[12px] border transition-colors cursor-pointer ${
+                  className={`min-h-[42px] px-3.5 text-[12px] border transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                     context === c
                       ? "bg-[#8A6B49] border-[#8A6B49] text-white"
                       : "bg-white border-[#E2DDD5] text-[#1C1B19] hover:border-[#8A6B49]"
@@ -320,7 +428,7 @@ export const EditPostModal: React.FC<EditPostModalProps> = ({
                 type="text"
                 value={hashtagsText}
                 onChange={(e) => setHashtagsText(e.target.value)}
-                className="w-full min-h-[44px] px-3.5 border border-[#E2DDD5] bg-[#FAF9F6] text-[13px] text-[#1C1B19] focus:outline-none focus:border-[#8A6B49]"
+                className="w-full min-h-[44px] px-3.5 border border-[#E2DDD5] bg-[#FAF9F6] text-[16px] sm:text-[13px] text-[#1C1B19] focus:outline-none focus:border-[#8A6B49]"
               />
             </div>
 
@@ -337,7 +445,7 @@ export const EditPostModal: React.FC<EditPostModalProps> = ({
                 min={0}
                 value={likesCount}
                 onChange={(e) => setLikesCount(Number(e.target.value) || 0)}
-                className="w-full min-h-[44px] px-3.5 border border-[#E2DDD5] bg-[#FAF9F6] text-[13px] tabular-nums text-[#1C1B19] focus:outline-none focus:border-[#8A6B49]"
+                className="w-full min-h-[44px] px-3.5 border border-[#E2DDD5] bg-[#FAF9F6] text-[16px] sm:text-[13px] tabular-nums text-[#1C1B19] focus:outline-none focus:border-[#8A6B49]"
               />
             </div>
           </div>
@@ -355,7 +463,7 @@ export const EditPostModal: React.FC<EditPostModalProps> = ({
               value={locationLabel}
               onChange={(e) => setLocationLabel(e.target.value)}
               placeholder="Ví dụ: Quận 1, Sài Gòn"
-              className="w-full min-h-[44px] px-3.5 border border-[#E2DDD5] bg-[#FAF9F6] text-[13px] text-[#1C1B19] focus:outline-none focus:border-[#8A6B49]"
+              className="w-full min-h-[44px] px-3.5 border border-[#E2DDD5] bg-[#FAF9F6] text-[16px] sm:text-[13px] text-[#1C1B19] focus:outline-none focus:border-[#8A6B49]"
             />
           </div>
 

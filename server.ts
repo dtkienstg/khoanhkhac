@@ -154,6 +154,7 @@ async function verifyFirebaseAdminIdToken(
 
 interface AnalyzeImageRequestBody {
   imageBase64?: string;
+  imagesBase64?: string[];
   mimeType?: string;
   style?: string;
   context?: string;
@@ -187,7 +188,7 @@ function extractBase64Payload(raw: string): { mimeType: string; data: string } {
 
 async function createServer() {
   const app = express();
-  app.use(express.json({ limit: "12mb" }));
+  app.use(express.json({ limit: "24mb" }));
 
   // Check admin configuration & current Bearer token session
   app.get("/api/auth/status", (req, res) => {
@@ -320,16 +321,34 @@ async function createServer() {
       }
 
       const body = (req.body ?? {}) as AnalyzeImageRequestBody;
-      if (!body.imageBase64 || typeof body.imageBase64 !== "string") {
+      const rawInputs: string[] = [];
+      if (Array.isArray(body.imagesBase64)) {
+        for (const entry of body.imagesBase64) {
+          if (typeof entry === "string" && entry.trim().length > 0) {
+            rawInputs.push(entry);
+          }
+        }
+      } else if (typeof body.imageBase64 === "string" && body.imageBase64.trim().length > 0) {
+        rawInputs.push(body.imageBase64);
+      }
+
+      if (rawInputs.length === 0) {
         res.status(400).json({ error: "Thiếu dữ liệu ảnh để phân tích." });
         return;
       }
 
-      const extracted = extractBase64Payload(body.imageBase64);
-      const mimeType = body.mimeType || extracted.mimeType || "image/jpeg";
-      const base64Data = extracted.data;
+      const imageParts = rawInputs
+        .slice(0, 6)
+        .map((raw) => {
+          const extracted = extractBase64Payload(raw);
+          return {
+            mimeType: body.mimeType || extracted.mimeType || "image/jpeg",
+            data: extracted.data,
+          };
+        })
+        .filter((part) => part.data && part.data.length >= 32);
 
-      if (!base64Data || base64Data.length < 32) {
+      if (imageParts.length === 0) {
         res.status(400).json({ error: "Dữ liệu ảnh không hợp lệ." });
         return;
       }
@@ -354,19 +373,24 @@ async function createServer() {
 
       const contextPrompt =
         context === "Tự động"
-          ? "Tự động nhận diện ngữ cảnh chính của bức ảnh trong 6 nhóm: Cà phê, Hoàng hôn, Ẩm thực, Công việc, Dạo phố, Đời thường."
+          ? "Tự động nhận diện ngữ cảnh chính của bộ ảnh trong 6 nhóm: Cà phê, Hoàng hôn, Ẩm thực, Công việc, Dạo phố, Đời thường."
           : `Ngữ cảnh người dùng chọn là "${context}". Hãy kết hợp chi tiết thực tế trong ảnh với không khí của ngữ cảnh này.`;
 
+      const multiImageInstruction =
+        imageParts.length > 1
+          ? `Hãy quan sát tổng thể cả chuỗi ${imageParts.length} bức ảnh này (sự liên kết câu chuyện, ánh sáng, màu sắc, không gian và các chi tiết qua từng khung hình).`
+          : "Hãy quan sát kỹ bức ảnh này (màu sắc, ánh sáng, vật thể, không gian, bối cảnh).";
+
       const prompt = [
-        "Hãy quan sát kỹ bức ảnh này (màu sắc, ánh sáng, vật thể, không gian, bối cảnh).",
+        multiImageInstruction,
         `Phong cách viết: "${style}" — ${styleGuidance[style]}`,
         contextPrompt,
         variationHint,
         "Yêu cầu trả về JSON chính xác với:",
-        "- captions: mảng đúng 3 câu caption tiếng Việt tự nhiên, chân thật, phù hợp để đăng nhật ký ảnh.",
+        "- captions: mảng đúng 3 câu caption tiếng Việt tự nhiên, chân thật, xâu chuỗi cảm xúc của bức ảnh / bộ ảnh.",
         "- hashtags: mảng 4 đến 5 hashtag tiếng Việt không dấu hoặc có dấu viết liền (bắt đầu bằng #, chữ thường, tinh tế, phù hợp ảnh).",
         '- detectedContext: chọn đúng 1 giá trị trong ["Cà phê", "Hoàng hôn", "Ẩm thực", "Công việc", "Dạo phố", "Đời thường"].',
-        "- visualNote: 1 câu nhận xét ngắn (tối đa 22 từ) bằng tiếng Việt về ánh sáng, bố cục và cảm giác màu sắc của bức ảnh.",
+        "- visualNote: 1 câu nhận xét ngắn (tối đa 22 từ) bằng tiếng Việt về ánh sáng, bố cục và cảm giác màu sắc tổng thể.",
       ]
         .filter(Boolean)
         .join("\n");
@@ -391,7 +415,7 @@ async function createServer() {
           },
           visualNote: {
             type: "string",
-            description: "Nhận xét ngắn về ánh sáng và tông màu của bức ảnh.",
+            description: "Nhận xét ngắn về ánh sáng và tông màu tổng thể.",
           },
         },
         required: ["captions", "hashtags", "detectedContext", "visualNote"],
@@ -403,11 +427,11 @@ async function createServer() {
           system_instruction:
             "Bạn là biên tập viên nghệ thuật và nhiếp ảnh người Việt cho ứng dụng nhật ký khoảnh khắc Lumina. Luôn phản hồi bằng tiếng Việt tự nhiên, chuẩn mực, tinh tế, tránh sáo rỗng và không dùng từ ngữ quảng cáo.",
           input: [
-            {
-              type: "image",
-              mime_type: mimeType,
-              data: base64Data,
-            },
+            ...imageParts.map((part) => ({
+              type: "image" as const,
+              mime_type: part.mimeType,
+              data: part.data,
+            })),
             {
               type: "text",
               text: prompt,

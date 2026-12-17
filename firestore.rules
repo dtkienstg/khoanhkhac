@@ -67,18 +67,48 @@ service cloud.firestore {
         && (tags.size() == 0 || (tags[0] is string && tags[0].size() >= 2 && tags[0].size() <= 60));
     }
 
+    function isValidImageUrls(urls) {
+      return urls is list
+        && urls.size() >= 1
+        && urls.size() <= 8
+        && urls[0] is string && urls[0].size() >= 1 && urls[0].size() <= 650000
+        && (urls.size() < 2 || (urls[1] is string && urls[1].size() >= 1 && urls[1].size() <= 650000))
+        && (urls.size() < 3 || (urls[2] is string && urls[2].size() >= 1 && urls[2].size() <= 650000))
+        && (urls.size() < 4 || (urls[3] is string && urls[3].size() >= 1 && urls[3].size() <= 650000))
+        && (urls.size() < 5 || (urls[4] is string && urls[4].size() >= 1 && urls[4].size() <= 650000))
+        && (urls.size() < 6 || (urls[5] is string && urls[5].size() >= 1 && urls[5].size() <= 650000))
+        && (urls.size() < 7 || (urls[6] is string && urls[6].size() >= 1 && urls[6].size() <= 650000))
+        && (urls.size() < 8 || (urls[7] is string && urls[7].size() >= 1 && urls[7].size() <= 650000));
+    }
+
+    function isValidStoragePaths(paths) {
+      return paths is list
+        && paths.size() <= 8
+        && (paths.size() == 0 || (paths[0] is string && paths[0].size() <= 256))
+        && (paths.size() < 2 || (paths[1] is string && paths[1].size() <= 256))
+        && (paths.size() < 3 || (paths[2] is string && paths[2].size() <= 256))
+        && (paths.size() < 4 || (paths[3] is string && paths[3].size() <= 256))
+        && (paths.size() < 5 || (paths[4] is string && paths[4].size() <= 256))
+        && (paths.size() < 6 || (paths[5] is string && paths[5].size() <= 256))
+        && (paths.size() < 7 || (paths[6] is string && paths[6].size() <= 256))
+        && (paths.size() < 8 || (paths[7] is string && paths[7].size() <= 256));
+    }
+
     function isValidMoment(data, momentId) {
       return data.keys().hasAll([
           "id", "imageUrl", "caption", "hashtags", "style", "context",
           "likes", "isPublished", "authorUid", "visualAnalysis", "createdAt", "updatedAt"
         ])
         && data.keys().hasOnly([
-          "id", "imageUrl", "storagePath", "caption", "hashtags", "style", "context",
+          "id", "imageUrl", "imageUrls", "storagePath", "storagePaths",
+          "caption", "hashtags", "style", "context",
           "locationLabel", "likes", "isPublished", "authorUid", "visualAnalysis", "createdAt", "updatedAt"
         ])
         && data.id is string && data.id.size() <= 128 && data.id == momentId
         && data.imageUrl is string && data.imageUrl.size() >= 1 && data.imageUrl.size() <= 650000
+        && (!("imageUrls" in data) || isValidImageUrls(data.imageUrls))
         && (!("storagePath" in data) || (data.storagePath is string && data.storagePath.size() <= 256))
+        && (!("storagePaths" in data) || isValidStoragePaths(data.storagePaths))
         && data.caption is string && data.caption.size() >= 1 && data.caption.size() <= 1000
         && isValidHashtags(data.hashtags)
         && isValidStyle(data.style)
@@ -162,7 +192,8 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly([
-          "imageUrl", "storagePath", "caption", "hashtags", "style", "context", "locationLabel",
+          "imageUrl", "imageUrls", "storagePath", "storagePaths",
+          "caption", "hashtags", "style", "context", "locationLabel",
           "likes", "isPublished", "visualAnalysis", "updatedAt"
         ]);
 

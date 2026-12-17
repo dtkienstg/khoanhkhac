@@ -202,3 +202,72 @@ export function analyzeImageVisuals(imageSrc: string): Promise<VisualAnalysis> {
     img.src = imageSrc;
   });
 }
+
+/**
+ * Aggregates visual metrics (brightness, warm/cool tone, and 3 distinct
+ * dominant colors) across 1 or more images in a multi-photo moment.
+ */
+export async function analyzeMultipleImageVisuals(
+  imageSrcs: string[]
+): Promise<VisualAnalysis> {
+  const valid = imageSrcs.filter(Boolean).slice(0, 8);
+  if (valid.length === 0) {
+    return {
+      brightness: 55,
+      brightnessLabel: "Trung tính",
+      tone: "Tông trung tính",
+      dominantColors: ["#8A6B49", "#C5BEB4", "#2E2B27"],
+    };
+  }
+  if (valid.length === 1) {
+    return analyzeImageVisuals(valid[0]);
+  }
+
+  const results = await Promise.all(valid.map((src) => analyzeImageVisuals(src)));
+  const avgBrightness = Math.round(
+    results.reduce((acc, r) => acc + r.brightness, 0) / results.length
+  );
+
+  let brightnessLabel = "Trung tính";
+  if (avgBrightness >= 72) brightnessLabel = "Rực rỡ";
+  else if (avgBrightness >= 56) brightnessLabel = "Sáng dịu";
+  else if (avgBrightness >= 40) brightnessLabel = "Trung tính";
+  else if (avgBrightness >= 25) brightnessLabel = "Trầm ấm";
+  else brightnessLabel = "Tối dịu";
+
+  const toneCounts: Record<VisualAnalysis["tone"], number> = {
+    "Tông ấm": 0,
+    "Tông trung tính": 0,
+    "Tông lạnh": 0,
+  };
+  for (const r of results) {
+    toneCounts[r.tone] = (toneCounts[r.tone] ?? 0) + 1;
+  }
+  const tone = (
+    Object.entries(toneCounts).sort((a, b) => b[1] - a[1])[0]?.[0] ||
+    "Tông trung tính"
+  ) as VisualAnalysis["tone"];
+
+  const uniqueColors: string[] = [];
+  for (let slot = 0; slot < 3; slot++) {
+    for (const r of results) {
+      const hex = r.dominantColors[slot];
+      if (hex && !uniqueColors.includes(hex)) {
+        uniqueColors.push(hex);
+      }
+      if (uniqueColors.length === 3) break;
+    }
+    if (uniqueColors.length === 3) break;
+  }
+  while (uniqueColors.length < 3) {
+    uniqueColors.push("#8A6B49");
+  }
+
+  return {
+    brightness: Math.max(5, Math.min(98, avgBrightness)),
+    brightnessLabel,
+    tone,
+    dominantColors: [uniqueColors[0], uniqueColors[1], uniqueColors[2]],
+  };
+}
+

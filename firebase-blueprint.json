@@ -14,14 +14,22 @@
         },
         "imageUrl": {
           "type": "string",
-          "description": "Firebase Storage download URL, bundled asset path, or compact JPEG data URL fallback.",
+          "description": "Primary cover Firebase Storage download URL, bundled asset path, or compact JPEG data URL fallback.",
           "minLength": 1,
           "maxLength": 650000
+        },
+        "imageUrls": {
+          "type": "array",
+          "description": "Optional ordered gallery of 1 to 8 image URLs belonging to this moment."
         },
         "storagePath": {
           "type": "string",
           "description": "Optional Firebase Storage object path for cleanup on deletion.",
           "maxLength": 256
+        },
+        "storagePaths": {
+          "type": "array",
+          "description": "Optional list of Firebase Storage object paths for multi-photo cleanup on deletion."
         },
         "caption": {
           "type": "string",

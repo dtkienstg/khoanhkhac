@@ -20,7 +20,11 @@ import {
   uploadBytes,
 } from "firebase/storage";
 import { db, handleFirestoreError, OperationType, storage } from "../firebase";
-import { DEFAULT_SITE_CONTENT, SAMPLE_POSTS } from "../data/samplePosts";
+import {
+  DEFAULT_SITE_CONTENT,
+  normalizeAssetUrl,
+  SAMPLE_POSTS,
+} from "../data/samplePosts";
 import {
   CaptionStyle,
   CommentItem,
@@ -77,6 +81,8 @@ async function compactDataUrlForFirestore(
         { maxDim: 820, quality: 0.66 },
         { maxDim: 680, quality: 0.6 },
         { maxDim: 540, quality: 0.54 },
+        { maxDim: 440, quality: 0.48 },
+        { maxDim: 360, quality: 0.42 },
       ];
       for (const step of steps) {
         const scale = Math.min(1, step.maxDim / Math.max(img.width, img.height));
@@ -143,11 +149,30 @@ export function subscribeMoments(
       const items: MomentPost[] = snapshot.docs.map((docSnap) => {
         const d = docSnap.data();
         const id = typeof d.id === "string" ? d.id : docSnap.id;
+        const primaryUrl = normalizeAssetUrl(String(d.imageUrl || ""));
+        const normalizedGallery = Array.isArray(d.imageUrls)
+          ? d.imageUrls
+              .map((u) => normalizeAssetUrl(String(u || "")))
+              .filter(Boolean)
+          : [];
+        const imageUrls =
+          normalizedGallery.length > 0
+            ? normalizedGallery
+            : primaryUrl
+              ? [primaryUrl]
+              : [];
+        const imageUrl = primaryUrl || imageUrls[0] || "";
+        const storagePaths = Array.isArray(d.storagePaths)
+          ? d.storagePaths.map(String).filter(Boolean)
+          : undefined;
+
         return {
           id,
-          imageUrl: String(d.imageUrl || ""),
+          imageUrl,
+          imageUrls,
           storagePath:
             typeof d.storagePath === "string" ? d.storagePath : undefined,
+          storagePaths,
           caption: String(d.caption || ""),
           hashtags: Array.isArray(d.hashtags) ? d.hashtags.map(String) : [],
           style: (d.style as CaptionStyle) || "Thơ mộng",
@@ -208,6 +233,10 @@ export function subscribeSiteContent(
         return;
       }
       const d = siteDoc.data();
+      const normalizedHero =
+        typeof d.heroImageUrl === "string" && d.heroImageUrl.trim()
+          ? normalizeAssetUrl(d.heroImageUrl)
+          : "";
       onData({
         brandName:
           typeof d.brandName === "string" && d.brandName.trim()
@@ -217,10 +246,7 @@ export function subscribeSiteContent(
           typeof d.utilityBarText === "string" && d.utilityBarText.trim()
             ? d.utilityBarText
             : DEFAULT_SITE_CONTENT.utilityBarText,
-        heroImageUrl:
-          typeof d.heroImageUrl === "string" && d.heroImageUrl.trim()
-            ? d.heroImageUrl
-            : DEFAULT_SITE_CONTENT.heroImageUrl,
+        heroImageUrl: normalizedHero || DEFAULT_SITE_CONTENT.heroImageUrl,
         heroKicker:
           typeof d.heroKicker === "string" && d.heroKicker.trim()
             ? d.heroKicker
@@ -380,6 +406,88 @@ export async function uploadMomentImageToStorage(
   }
 }
 
+export interface MediaDraftItem {
+  src: string;
+  storagePath?: string;
+}
+
+export async function resolveMomentMediaForSave(
+  items: MediaDraftItem[],
+  momentId: string,
+  uid: string
+): Promise<{
+  imageUrl: string;
+  imageUrls: string[];
+  storagePath?: string;
+  storagePaths: string[];
+}> {
+  const capped = items.slice(0, 8);
+  const stamp = Date.now();
+
+  const resolvedSlots: {
+    url: string;
+    storagePath?: string;
+    needsFallbackCompact: boolean;
+  }[] = await Promise.all(
+    capped.map(async (item, idx) => {
+      if (!item.src.startsWith("data:")) {
+        return {
+          url: item.src,
+          storagePath: item.storagePath,
+          needsFallbackCompact: false,
+        };
+      }
+
+      const storagePath = `moments/${uid}/${momentId}_${idx}_${stamp}.jpg`;
+      try {
+        const fileRef = ref(storage, storagePath);
+        const blob = dataUrlToBlob(item.src);
+        await uploadBytes(fileRef, blob, {
+          contentType: "image/jpeg",
+          cacheControl: "public,max-age=31536000",
+        });
+        const downloadUrl = await getDownloadURL(fileRef);
+        return {
+          url: downloadUrl,
+          storagePath,
+          needsFallbackCompact: false,
+        };
+      } catch {
+        return {
+          url: item.src,
+          needsFallbackCompact: true,
+        };
+      }
+    })
+  );
+
+  const fallbackCount = resolvedSlots.filter((s) => s.needsFallbackCompact).length;
+  // Keep combined inline fallback images safely under Firestore's 1MB doc limit
+  const perImageBudget =
+    fallbackCount <= 1
+      ? 520000
+      : Math.max(55000, Math.floor(480000 / fallbackCount));
+
+  const finalUrls = await Promise.all(
+    resolvedSlots.map(async (slot) =>
+      slot.needsFallbackCompact
+        ? compactDataUrlForFirestore(slot.url, perImageBudget)
+        : slot.url
+    )
+  );
+
+  const finalStoragePaths = resolvedSlots
+    .map((s) => s.storagePath)
+    .filter((p): p is string => Boolean(p));
+
+  return {
+    imageUrl: finalUrls[0] || "",
+    imageUrls: finalUrls.filter(Boolean),
+    storagePath: finalStoragePaths[0],
+    storagePaths: finalStoragePaths,
+  };
+}
+
 export async function uploadHeroImageToStorage(
   dataUrl: string,
   uid: string
@@ -401,7 +509,9 @@ export async function uploadHeroImageToStorage(
 export interface CreateMomentInput {
   id: string;
   imageUrl: string;
+  imageUrls?: string[];
   storagePath?: string;
+  storagePaths?: string[];
   caption: string;
   hashtags: string[];
   style: CaptionStyle;
@@ -416,9 +526,19 @@ export async function createMomentInFirestore(
 ): Promise<void> {
   const path = `${MOMENTS_COLLECTION}/${input.id}`;
   try {
+    const normalizedUrls = (
+      input.imageUrls && input.imageUrls.length > 0
+        ? input.imageUrls
+        : [input.imageUrl]
+    )
+      .filter(Boolean)
+      .slice(0, 8)
+      .map((u) => u.slice(0, 650000));
+
     const payload: Record<string, unknown> = {
       id: input.id.slice(0, 128),
-      imageUrl: input.imageUrl.slice(0, 650000),
+      imageUrl: (normalizedUrls[0] || input.imageUrl).slice(0, 650000),
+      imageUrls: normalizedUrls,
       caption: input.caption.trim().slice(0, 1000),
       hashtags: sanitizeHashtags(input.hashtags),
       style: input.style,
@@ -434,6 +554,11 @@ export async function createMomentInFirestore(
     if (input.storagePath) {
       payload.storagePath = input.storagePath.slice(0, 256);
     }
+    if (input.storagePaths && input.storagePaths.length > 0) {
+      payload.storagePaths = input.storagePaths
+        .slice(0, 8)
+        .map((p) => p.slice(0, 256));
+    }
     if (input.locationLabel && input.locationLabel.trim()) {
       payload.locationLabel = input.locationLabel.trim().slice(0, 120);
     }
@@ -446,7 +571,9 @@ export async function createMomentInFirestore(
 
 export interface UpdateMomentInput {
   imageUrl?: string;
+  imageUrls?: string[];
   storagePath?: string;
+  storagePaths?: string[];
   caption: string;
   hashtags: string[];
   style: CaptionStyle;
@@ -470,11 +597,23 @@ export async function updateMomentInFirestore(
       locationLabel: (patch.locationLabel ?? "").trim().slice(0, 120),
       updatedAt: serverTimestamp(),
     };
-    if (patch.imageUrl) {
+    if (patch.imageUrls && patch.imageUrls.length > 0) {
+      const cleanedUrls = patch.imageUrls
+        .filter(Boolean)
+        .slice(0, 8)
+        .map((u) => u.slice(0, 650000));
+      updatePayload.imageUrls = cleanedUrls;
+      updatePayload.imageUrl = cleanedUrls[0];
+    } else if (patch.imageUrl) {
       updatePayload.imageUrl = patch.imageUrl.slice(0, 650000);
     }
     if (patch.storagePath) {
       updatePayload.storagePath = patch.storagePath.slice(0, 256);
+    }
+    if (patch.storagePaths) {
+      updatePayload.storagePaths = patch.storagePaths
+        .slice(0, 8)
+        .map((p) => p.slice(0, 256));
     }
     if (typeof patch.likes === "number" && patch.likes >= 0) {
       updatePayload.likes = Math.floor(patch.likes);
@@ -490,18 +629,24 @@ export async function updateMomentInFirestore(
 
 export async function deleteMomentInFirestore(
   momentId: string,
-  storagePath?: string
+  storagePath?: string,
+  storagePaths?: string[]
 ): Promise<void> {
   const path = `${MOMENTS_COLLECTION}/${momentId}`;
   try {
     await deleteDoc(doc(db, MOMENTS_COLLECTION, momentId));
-    if (storagePath) {
-      try {
-        await deleteObject(ref(storage, storagePath));
-      } catch {
-        // Best-effort Storage cleanup
-      }
-    }
+    const pathsToDelete = Array.from(
+      new Set([storagePath, ...(storagePaths ?? [])].filter((p): p is string => Boolean(p)))
+    );
+    await Promise.all(
+      pathsToDelete.map(async (p) => {
+        try {
+          await deleteObject(ref(storage, p));
+        } catch {
+          // Best-effort Storage cleanup
+        }
+      })
+    );
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
   }
@@ -515,6 +660,7 @@ export async function seedSampleMomentsToFirestore(uid: string): Promise<void> {
       const payload: Record<string, unknown> = {
         id: sample.id,
         imageUrl: sample.imageUrl,
+        imageUrls: sample.imageUrls ?? [sample.imageUrl],
         caption: sample.caption.slice(0, 1000),
         hashtags: sanitizeHashtags(sample.hashtags),
         style: sample.style,

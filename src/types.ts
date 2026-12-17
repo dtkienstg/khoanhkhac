@@ -53,7 +53,9 @@ export interface CommentItem {
 export interface MomentPost {
   id: string;
   imageUrl: string;
+  imageUrls?: string[];
   storagePath?: string;
+  storagePaths?: string[];
   caption: string;
   hashtags: string[];
   style: CaptionStyle;

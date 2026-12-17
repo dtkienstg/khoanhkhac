@@ -1,11 +1,59 @@
 import { MomentPost, SiteContent } from "../types";
+import heroImg from "../assets/images/hero_lumina_gallery_1797516420419.jpg";
+import sampleCaPheImg from "../assets/images/sample_ca_phe_sang_1797516421117.jpg";
+import sampleHoangHonImg from "../assets/images/sample_hoang_hon_song_1797516420027.jpg";
+import sampleGocLamViecImg from "../assets/images/sample_goc_lam_viec_1797516422321.jpg";
+import samplePhoNongImg from "../assets/images/sample_pho_nong_1797516421676.jpg";
 
-const assetPath = (relativePath: string) =>
-  `${import.meta.env.BASE_URL}${relativePath.replace(/^\/+/, "")}`;
+export const HERO_IMAGE_URL = heroImg;
 
-export const HERO_IMAGE_URL = assetPath(
-  "src/assets/images/hero_lumina_gallery_1797516420419.jpg"
-);
+const BUNDLED_ASSET_MAP: Record<string, string> = {
+  "hero_lumina_gallery_1797516420419.jpg": heroImg,
+  "sample_ca_phe_sang_1797516421117.jpg": sampleCaPheImg,
+  "sample_hoang_hon_song_1797516420027.jpg": sampleHoangHonImg,
+  "sample_goc_lam_viec_1797516422321.jpg": sampleGocLamViecImg,
+  "sample_pho_nong_1797516421676.jpg": samplePhoNongImg,
+};
+
+/**
+ * Resolves bundled sample asset paths (including legacy "/src/assets/images/..."
+ * records saved in Firestore) to Vite's active bundled URLs so images load
+ * reliably on localhost, Express, and GitHub Pages subpaths.
+ */
+export function normalizeAssetUrl(rawUrl: string): string {
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return "";
+
+  if (trimmed.startsWith("data:") || trimmed.startsWith("blob:")) {
+    return trimmed;
+  }
+
+  for (const [filename, resolvedUrl] of Object.entries(BUNDLED_ASSET_MAP)) {
+    if (trimmed.includes(filename)) {
+      return resolvedUrl;
+    }
+  }
+
+  if (/^https?:\/\//i.test(trimmed)) {
+    return trimmed;
+  }
+
+  if (trimmed.startsWith("/src/assets/") || trimmed.startsWith("src/assets/")) {
+    const cleanRel = trimmed.replace(/^\/+/, "");
+    return `${import.meta.env.BASE_URL}${cleanRel}`;
+  }
+
+  return trimmed;
+}
+
+export function getPostImages(post: MomentPost): string[] {
+  const fromArray = Array.isArray(post.imageUrls)
+    ? post.imageUrls.map((u) => normalizeAssetUrl(u)).filter(Boolean)
+    : [];
+  if (fromArray.length > 0) return fromArray;
+  const single = normalizeAssetUrl(post.imageUrl);
+  return single ? [single] : [];
+}
 
 export const DEFAULT_SITE_CONTENT: SiteContent = {
   brandName: "Lumina",
@@ -35,7 +83,8 @@ export const DEFAULT_SITE_CONTENT: SiteContent = {
 export const SAMPLE_POSTS: MomentPost[] = [
   {
     id: "sample-ca-phe-sang",
-    imageUrl: assetPath("src/assets/images/sample_ca_phe_sang_1797516421117.jpg"),
+    imageUrl: sampleCaPheImg,
+    imageUrls: [sampleCaPheImg],
     caption:
       "Buổi sáng Sài Gòn bắt đầu chậm rãi bên ly cà phê sữa đá, nơi nắng sớm len qua kẽ lá chạm khẽ lên mặt đá thô mộc.",
     hashtags: ["#caphesang", "#saigon", "#nangsom", "#doithuong"],
@@ -64,7 +113,8 @@ export const SAMPLE_POSTS: MomentPost[] = [
   },
   {
     id: "sample-hoang-hon-song",
-    imageUrl: assetPath("src/assets/images/sample_hoang_hon_song_1797516420027.jpg"),
+    imageUrl: sampleHoangHonImg,
+    imageUrls: [sampleHoangHonImg],
     caption:
       "Mặt sông cuối ngày dát một lớp đồng ấm, để lại mọi vội vã phía sau bậc đá ven bờ.",
     hashtags: ["#hoanghon", "#vensong", "#giovang", "#binhyen"],
@@ -93,7 +143,8 @@ export const SAMPLE_POSTS: MomentPost[] = [
   },
   {
     id: "sample-goc-lam-viec",
-    imageUrl: assetPath("src/assets/images/sample_goc_lam_viec_1797516422321.jpg"),
+    imageUrl: sampleGocLamViecImg,
+    imageUrls: [sampleGocLamViecImg],
     caption:
       "Khi phố lên đèn cũng là lúc góc bàn gỗ trở về với sự tĩnh tại: một ngọn đèn đồng, trang sổ mở và tách trà ô long còn ấm.",
     hashtags: ["#goclamviec", "#buoitoi", "#toigian", "#nhatky"],
@@ -115,7 +166,8 @@ export const SAMPLE_POSTS: MomentPost[] = [
   },
   {
     id: "sample-pho-nong",
-    imageUrl: assetPath("src/assets/images/sample_pho_nong_1797516421676.jpg"),
+    imageUrl: samplePhoNongImg,
+    imageUrls: [samplePhoNongImg],
     caption:
       "Sáng se lạnh không gì thắng nổi một tô phở nghi ngút khói — thứ hạnh phúc giản dị mà người Việt nào cũng thuộc lòng.",
     hashtags: ["#phonong", "#amthucviet", "#sangnayangi", "#huongvi"],

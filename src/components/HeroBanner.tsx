@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { ArrowDownRight, Lock, Pencil, Plus } from "lucide-react";
+import { HERO_IMAGE_URL, normalizeAssetUrl } from "../data/samplePosts";
 import { SiteContent, SiteEditorTab } from "../types";
 
 interface HeroBannerProps {
@@ -22,6 +23,14 @@ export const HeroBanner: React.FC<HeroBannerProps> = ({
   onScrollToFeed,
 }) => {
   const [scrollState, setScrollState] = useState({ y: 0, ratio: 0 });
+  const [heroSrcFailed, setHeroSrcFailed] = useState(false);
+
+  const normalizedHeroSrc =
+    normalizeAssetUrl(siteContent.heroImageUrl) || HERO_IMAGE_URL;
+
+  useEffect(() => {
+    setHeroSrcFailed(false);
+  }, [normalizedHeroSrc]);
 
   useEffect(() => {
     const motionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -61,7 +70,7 @@ export const HeroBanner: React.FC<HeroBannerProps> = ({
   return (
     <section className="w-full border-b border-[#E2DDD5]">
       <div
-        className={`relative h-[470px] sm:h-[550px] lg:h-[620px] w-full overflow-hidden bg-[#1C1B19] ${
+        className={`relative h-[420px] sm:h-[550px] lg:h-[620px] w-full overflow-hidden bg-[#1C1B19] ${
           isAdmin && isEditMode ? "ring-2 ring-inset ring-[#8A6B49]" : ""
         }`}
       >
@@ -72,9 +81,10 @@ export const HeroBanner: React.FC<HeroBannerProps> = ({
           }}
         >
           <img
-            src={siteContent.heroImageUrl}
+            src={heroSrcFailed ? HERO_IMAGE_URL : normalizedHeroSrc}
             alt={siteContent.heroTitle}
             referrerPolicy="no-referrer"
+            onError={() => setHeroSrcFailed(true)}
             className="lumina-hero-ambient w-full h-full object-cover object-center"
           />
         </div>

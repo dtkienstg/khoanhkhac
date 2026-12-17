@@ -11,6 +11,7 @@ import {
   Loader2,
 } from "lucide-react";
 import { CommentItem, MomentPost } from "../types";
+import { getPostImages } from "../data/samplePosts";
 import { formatVietnameseDate } from "../utils/storage";
 import { fetchCommentsForMoment } from "../services/momentService";
 import { InteractivePhoto } from "./InteractivePhoto";
@@ -33,7 +34,7 @@ interface PostCardProps {
   onDeleteComment: (postId: string, commentId: string) => Promise<void>;
   onRequestEdit: (post: MomentPost) => void;
   onRequestDelete: (post: MomentPost) => void;
-  onOpenLightbox: (post: MomentPost) => void;
+  onOpenLightbox: (post: MomentPost, initialPhotoIndex?: number) => void;
   onSelectHashtag: (tag: string) => void;
   onCopySuccess: (message: string) => void;
 }
@@ -169,11 +170,13 @@ export const PostCard: React.FC<PostCardProps> = ({
     );
   };
 
+  const postImages = getPostImages(post);
+
   return (
     <article
       ref={cardRef}
       style={{ ["--reveal-index" as string]: revealIndex % 4 }}
-      className={`lumina-reveal ${isVisible ? "is-visible" : ""} ${
+      className={`lumina-reveal lumina-card-hover ${isVisible ? "is-visible" : ""} ${
         featured ? "lg:col-span-2 lg:grid lg:grid-cols-12 lg:items-stretch" : "flex flex-col"
       } bg-white border transition-shadow duration-300 hover:shadow-md ${
         isAdmin && isEditMode
@@ -205,9 +208,10 @@ export const PostCard: React.FC<PostCardProps> = ({
         )}
 
         <InteractivePhoto
-          src={post.imageUrl}
+          src={postImages[0] || post.imageUrl}
+          images={postImages}
           alt={post.caption}
-          onOpenLightbox={() => onOpenLightbox(post)}
+          onOpenLightbox={(photoIdx) => onOpenLightbox(post, photoIdx ?? 0)}
           aspectClass={
             featured ? "aspect-[4/3] lg:aspect-auto lg:h-full lg:min-h-[430px]" : "aspect-[4/3]"
           }
@@ -285,17 +289,25 @@ export const PostCard: React.FC<PostCardProps> = ({
               onClick={handleLikeClick}
               aria-pressed={post.isLiked}
               aria-label={post.isLiked ? "Bỏ thích" : "Thích bài đăng"}
-              className={`min-h-[44px] px-3 inline-flex items-center gap-2 text-[12px] transition-colors cursor-pointer ${
+              className={`relative min-h-[44px] px-3 inline-flex items-center gap-2 text-[12px] transition-colors cursor-pointer ${
                 post.isLiked
                   ? "text-[#8A6B49] font-medium"
                   : "text-[#8C8275] hover:text-[#1C1B19]"
               }`}
             >
-              <Heart
-                className={`w-[18px] h-[18px] transition-transform ${
-                  likeAnimating ? "lumina-pop-active" : ""
-                } ${post.isLiked ? "fill-[#8A6B49] text-[#8A6B49]" : ""}`}
-              />
+              <span className="relative inline-flex items-center justify-center">
+                {likeAnimating && (
+                  <span
+                    className="lumina-heart-ring"
+                    aria-hidden="true"
+                  />
+                )}
+                <Heart
+                  className={`w-[18px] h-[18px] transition-transform ${
+                    likeAnimating ? "lumina-pop-active" : ""
+                  } ${post.isLiked ? "fill-[#8A6B49] text-[#8A6B49]" : ""}`}
+                />
+              </span>
               <span className="tabular-nums">{post.likes}</span>
             </button>
 
@@ -438,7 +450,7 @@ export const PostCard: React.FC<PostCardProps> = ({
                     value={commentAuthor}
                     onChange={(e) => setCommentAuthor(e.target.value)}
                     placeholder="Tên hiển thị (mặc định: Admin)"
-                    className="min-h-[44px] px-3.5 border border-[#E2DDD5] bg-[#FAF9F6] text-[13px] text-[#1C1B19] placeholder:text-[#8C8275] focus:outline-none focus:border-[#8A6B49]"
+                    className="min-h-[44px] px-3.5 border border-[#E2DDD5] bg-[#FAF9F6] text-[16px] sm:text-[13px] text-[#1C1B19] placeholder:text-[#8C8275] focus:outline-none focus:border-[#8A6B49]"
                   />
                   <div className="sm:col-span-2 flex gap-2">
                     <input
@@ -446,7 +458,7 @@ export const PostCard: React.FC<PostCardProps> = ({
                       value={commentText}
                       onChange={(e) => setCommentText(e.target.value)}
                       placeholder="Thêm ghi chú biên tập cho bức ảnh..."
-                      className="flex-1 min-w-0 min-h-[44px] px-3.5 border border-[#E2DDD5] bg-[#FAF9F6] text-[13px] text-[#1C1B19] placeholder:text-[#8C8275] focus:outline-none focus:border-[#8A6B49]"
+                      className="flex-1 min-w-0 min-h-[44px] px-3.5 border border-[#E2DDD5] bg-[#FAF9F6] text-[16px] sm:text-[13px] text-[#1C1B19] placeholder:text-[#8C8275] focus:outline-none focus:border-[#8A6B49]"
                     />
                     <button
                       type="submit"

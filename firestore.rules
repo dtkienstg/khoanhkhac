@@ -43,6 +43,18 @@ service cloud.firestore {
       return val is string && val.size() <= 40 && val in ["Cà phê", "Hoàng hôn", "Ẩm thực", "Công việc", "Dạo phố", "Đời thường"];
     }
 
+    function isValidTimeOfDay(val) {
+      return val is string && val.size() <= 24 && val in ["ban-mai", "giua-trua", "hoang-hon", "dem-tinh"];
+    }
+
+    function isValidCoordinates(coords) {
+      return coords is map
+        && coords.keys().hasAll(["lat", "lng"])
+        && coords.keys().hasOnly(["lat", "lng"])
+        && coords.lat is number && coords.lat >= -90 && coords.lat <= 90
+        && coords.lng is number && coords.lng >= -180 && coords.lng <= 180;
+    }
+
     function isValidTone(val) {
       return val is string && val.size() <= 40 && val in ["Tông ấm", "Tông trung tính", "Tông lạnh"];
     }
@@ -101,8 +113,8 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           "id", "imageUrl", "imageUrls", "storagePath", "storagePaths",
-          "caption", "hashtags", "style", "context",
-          "locationLabel", "likes", "isPublished", "authorUid", "visualAnalysis", "createdAt", "updatedAt"
+          "caption", "hashtags", "style", "context", "timeOfDay", "capturedAt",
+          "locationLabel", "coordinates", "likes", "isPublished", "authorUid", "visualAnalysis", "createdAt", "updatedAt"
         ])
         && data.id is string && data.id.size() <= 128 && data.id == momentId
         && data.imageUrl is string && data.imageUrl.size() >= 1 && data.imageUrl.size() <= 650000
@@ -113,7 +125,10 @@ service cloud.firestore {
         && isValidHashtags(data.hashtags)
         && isValidStyle(data.style)
         && isValidContext(data.context)
+        && (!("timeOfDay" in data) || isValidTimeOfDay(data.timeOfDay))
+        && (!("capturedAt" in data) || (data.capturedAt is string && data.capturedAt.size() >= 4 && data.capturedAt.size() <= 40))
         && (!("locationLabel" in data) || (data.locationLabel is string && data.locationLabel.size() <= 120))
+        && (!("coordinates" in data) || isValidCoordinates(data.coordinates))
         && data.likes is int && data.likes >= 0
         && data.isPublished is bool
         && data.authorUid is string && data.authorUid.size() >= 1 && data.authorUid.size() <= 128
@@ -193,8 +208,8 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly([
           "imageUrl", "imageUrls", "storagePath", "storagePaths",
-          "caption", "hashtags", "style", "context", "locationLabel",
-          "likes", "isPublished", "visualAnalysis", "updatedAt"
+          "caption", "hashtags", "style", "context", "timeOfDay", "capturedAt", "locationLabel",
+          "coordinates", "likes", "isPublished", "visualAnalysis", "updatedAt"
         ]);
 
       allow delete: if isAdmin() && isValidId(momentId);

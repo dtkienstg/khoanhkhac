@@ -17,6 +17,13 @@ const ai = new GoogleGenAI({
   httpOptions: { headers: { "User-Agent": "aistudio-build" } },
 });
 
+// Dedicated v1beta client required for Gemini 3.8 TTS audio generation
+const audioAi = new GoogleGenAI({
+  apiKey: process.env.GEMINI_API_KEY,
+  apiVersion: "v1beta",
+  httpOptions: { headers: { "User-Agent": "aistudio-build" } },
+});
+
 const ADMIN_EMAIL = "kienm3525002@gstudent.ctu.edu.vn";
 let firebaseWebApiKey = "";
 try {
@@ -158,6 +165,7 @@ interface AnalyzeImageRequestBody {
   mimeType?: string;
   style?: string;
   context?: string;
+  locationHint?: string;
   variationSeed?: number;
 }
 
@@ -171,6 +179,13 @@ const VALID_CONTEXTS = new Set([
   "Dạo phố",
   "Đời thường",
 ]);
+const VALID_TIME_OF_DAY = new Set([
+  "ban-mai",
+  "giua-trua",
+  "hoang-hon",
+  "dem-tinh",
+]);
+const VALID_TTS_VOICES = new Set(["Kore", "Zephyr", "Charon", "Puck", "Fenrir"]);
 
 function extractBase64Payload(raw: string): { mimeType: string; data: string } {
   const dataUrlMatch = /^data:([^;]+);base64,(.+)$/s.exec(raw.trim());
@@ -376,6 +391,11 @@ async function createServer() {
           ? "Tự động nhận diện ngữ cảnh chính của bộ ảnh trong 6 nhóm: Cà phê, Hoàng hôn, Ẩm thực, Công việc, Dạo phố, Đời thường."
           : `Ngữ cảnh người dùng chọn là "${context}". Hãy kết hợp chi tiết thực tế trong ảnh với không khí của ngữ cảnh này.`;
 
+      const locationPrompt =
+        typeof body.locationHint === "string" && body.locationHint.trim()
+          ? `Địa điểm người dùng gắn là: "${body.locationHint.trim().slice(0, 120)}". Hãy khéo léo lồng ghép không khí nơi này nếu phù hợp.`
+          : "";
+
       const multiImageInstruction =
         imageParts.length > 1
           ? `Hãy quan sát tổng thể cả chuỗi ${imageParts.length} bức ảnh này (sự liên kết câu chuyện, ánh sáng, màu sắc, không gian và các chi tiết qua từng khung hình).`
@@ -385,11 +405,16 @@ async function createServer() {
         multiImageInstruction,
         `Phong cách viết: "${style}" — ${styleGuidance[style]}`,
         contextPrompt,
+        locationPrompt,
         variationHint,
         "Yêu cầu trả về JSON chính xác với:",
         "- captions: mảng đúng 3 câu caption tiếng Việt tự nhiên, chân thật, xâu chuỗi cảm xúc của bức ảnh / bộ ảnh.",
-        "- hashtags: mảng 4 đến 5 hashtag tiếng Việt không dấu hoặc có dấu viết liền (bắt đầu bằng #, chữ thường, tinh tế, phù hợp ảnh).",
+        "- hashtags: mảng 4 đến 5 hashtag tiếng Việt viết liền (bắt đầu bằng #, chữ thường, tinh tế, phù hợp ảnh).",
         '- detectedContext: chọn đúng 1 giá trị trong ["Cà phê", "Hoàng hôn", "Ẩm thực", "Công việc", "Dạo phố", "Đời thường"].',
+        '- detectedTimeOfDay: dựa vào ánh sáng, bầu trời, đèn phố hoặc đồng hồ trong ảnh để chọn đúng 1 trong 4 giá trị: "ban-mai" (nắng sớm/sáng), "giua-trua" (nắng đứng/trưa), "hoang-hon" (chiều tà/giờ vàng), "dem-tinh" (tối/đêm/đèn vàng).',
+        "- suggestedLocation: 1 cụm từ ngắn (tối đa 6 từ tiếng Việt) gợi ý không gian hoặc bối cảnh chốn dừng chân trong ảnh (ví dụ: 'Quán cà phê góc phố', 'Bến sông giờ vàng', 'Góc bàn bên cửa sổ').",
+        "- photoStory: 2 câu tản văn ngắn (tối đa 55 từ) bằng tiếng Việt kể lại không khí và câu chuyện ẩn sau khoảnh khắc.",
+        "- soundtrackMood: gợi ý 1 thể loại nhạc hoặc âm thanh nền hợp tâm trạng ảnh (tối đa 12 từ, ví dụ: 'Acoustic guitar mộc · Tiếng mưa nhẹ bên hiên').",
         "- visualNote: 1 câu nhận xét ngắn (tối đa 22 từ) bằng tiếng Việt về ánh sáng, bố cục và cảm giác màu sắc tổng thể.",
       ]
         .filter(Boolean)
@@ -413,12 +438,37 @@ async function createServer() {
             description:
               "Ngữ cảnh nhận diện: Cà phê, Hoàng hôn, Ẩm thực, Công việc, Dạo phố, hoặc Đời thường.",
           },
+          detectedTimeOfDay: {
+            type: "string",
+            description: "ban-mai, giua-trua, hoang-hon, hoặc dem-tinh.",
+          },
+          suggestedLocation: {
+            type: "string",
+            description: "Gợi ý ngắn không gian/địa điểm trong ảnh.",
+          },
+          photoStory: {
+            type: "string",
+            description: "2 câu tản văn ngắn mở rộng câu chuyện.",
+          },
+          soundtrackMood: {
+            type: "string",
+            description: "Gợi ý âm nhạc / âm thanh nền đồng điệu.",
+          },
           visualNote: {
             type: "string",
             description: "Nhận xét ngắn về ánh sáng và tông màu tổng thể.",
           },
         },
-        required: ["captions", "hashtags", "detectedContext", "visualNote"],
+        required: [
+          "captions",
+          "hashtags",
+          "detectedContext",
+          "detectedTimeOfDay",
+          "suggestedLocation",
+          "photoStory",
+          "soundtrackMood",
+          "visualNote",
+        ],
       };
 
       const callModel = async (modelName: string) => {
@@ -448,11 +498,11 @@ async function createServer() {
 
       let interaction;
       try {
-        interaction = await callModel("gemini-2.5-flash");
+        interaction = await callModel("gemini-4-hydrogen");
       } catch (err: unknown) {
         const message = err instanceof Error ? err.message : String(err);
         if (message.includes("404") || message.includes("NOT_FOUND")) {
-          interaction = await callModel("gemini-4-hydrogen");
+          interaction = await callModel("gemini-2.5-flash");
         } else {
           throw err;
         }
@@ -470,6 +520,10 @@ async function createServer() {
         captions?: string[];
         hashtags?: string[];
         detectedContext?: string;
+        detectedTimeOfDay?: string;
+        suggestedLocation?: string;
+        photoStory?: string;
+        soundtrackMood?: string;
         visualNote?: string;
       };
 
@@ -496,10 +550,18 @@ async function createServer() {
           ? "Đời thường"
           : context;
 
+      const detectedTimeOfDay = VALID_TIME_OF_DAY.has(parsed.detectedTimeOfDay ?? "")
+        ? parsed.detectedTimeOfDay!
+        : "ban-mai";
+
       res.json({
         captions,
         hashtags,
         detectedContext,
+        detectedTimeOfDay,
+        suggestedLocation: String(parsed.suggestedLocation ?? "").trim().slice(0, 100),
+        photoStory: String(parsed.photoStory ?? "").trim().slice(0, 400),
+        soundtrackMood: String(parsed.soundtrackMood ?? "").trim().slice(0, 140),
         visualNote: String(parsed.visualNote ?? "").trim(),
       });
     } catch (error: unknown) {
@@ -507,6 +569,441 @@ async function createServer() {
       const message = error instanceof Error ? error.message : "Lỗi kết nối Gemini API.";
       res.status(500).json({
         error: `Không thể phân tích ảnh qua Gemini Vision: ${message}`,
+      });
+    }
+  });
+
+  // Protected AI Caption Rewriter for Admin Editor & Upload Studio
+  app.post("/api/ai/rewrite", async (req, res) => {
+    try {
+      const authCheck = verifyAdminToken(req.headers.authorization);
+      const firebaseValid = authCheck.valid
+        ? true
+        : await verifyFirebaseAdminIdToken(req.headers.authorization);
+      if (!firebaseValid) {
+        res.status(401).json({
+          error: "Vui lòng đăng nhập tài khoản Admin để sử dụng Biên tập viên AI.",
+        });
+        return;
+      }
+
+      if (!process.env.GEMINI_API_KEY) {
+        res.status(500).json({
+          error: "Chưa cấu hình GEMINI_API_KEY trên máy chủ.",
+        });
+        return;
+      }
+
+      const body = (req.body ?? {}) as {
+        caption?: string;
+        mode?: string;
+        context?: string;
+        locationLabel?: string;
+      };
+      const caption = typeof body.caption === "string" ? body.caption.trim().slice(0, 800) : "";
+      if (!caption) {
+        res.status(400).json({ error: "Vui lòng nhập lời bình trước khi biến tấu." });
+        return;
+      }
+
+      const modeInstructions: Record<string, string> = {
+        shorter:
+          "Rút gọn lời bình thành 1 câu tối giản cực kỳ súc tích (tối đa 14 từ), giữ nguyên hồn cốt.",
+        poetic:
+          "Viết lại lời bình giàu chất thơ, tinh tế về ánh sáng, bóng đổ và sự tĩnh tại trong khoảnh khắc.",
+        witty:
+          "Viết lại với nét hóm hỉnh, duyên dáng kiểu đời thường Việt Nam nhưng vẫn tinh tế.",
+        story:
+          "Mở rộng thành 2 đến 3 câu tản văn nhật ký sâu sắc (tối đa 65 từ), có nhịp điệu nhẹ nhàng.",
+        bilingual:
+          "Giữ hoặc trau chuốt câu tiếng Việt lên trên, xuống dòng thêm bản dịch tiếng Anh súc tích, tinh tế phía dưới (chỉ 1 dòng tiếng Việt + 1 dòng tiếng Anh).",
+      };
+
+      const mode = typeof body.mode === "string" && modeInstructions[body.mode] ? body.mode : "poetic";
+      const prompt = [
+        `Lời bình gốc: "${caption}"`,
+        body.context ? `Ngữ cảnh: ${String(body.context).slice(0, 40)}` : "",
+        body.locationLabel ? `Địa điểm: ${String(body.locationLabel).slice(0, 100)}` : "",
+        `Yêu cầu biên tập: ${modeInstructions[mode]}`,
+        "Trả về JSON gồm rewritten (nội dung đã viết lại) và extraHashtags (2 hashtag gợi ý thêm).",
+      ]
+        .filter(Boolean)
+        .join("\n");
+
+      const interaction = await ai.interactions.create({
+        model: "gemini-4-hydrogen",
+        system_instruction:
+          "Bạn là biên tập viên văn học cho tạp chí ảnh tối giản Lumina. Luôn giữ giọng văn tinh tế, chân thật.",
+        input: prompt,
+        response_format: {
+          type: "text",
+          mime_type: "application/json",
+          schema: {
+            type: "object",
+            properties: {
+              rewritten: { type: "string" },
+              extraHashtags: { type: "array", items: { type: "string" } },
+            },
+            required: ["rewritten", "extraHashtags"],
+          },
+        },
+        store: false,
+      });
+
+      const parsed = JSON.parse(interaction.output_text?.trim() || "{}") as {
+        rewritten?: string;
+        extraHashtags?: string[];
+      };
+
+      const rewritten = String(parsed.rewritten || "").trim();
+      if (!rewritten) {
+        res.status(502).json({ error: "AI chưa trả về bản biên tập mới." });
+        return;
+      }
+
+      const extraHashtags = Array.isArray(parsed.extraHashtags)
+        ? parsed.extraHashtags
+            .map((t) => {
+              const clean = String(t).trim().replace(/\s+/g, "");
+              return clean.startsWith("#") ? clean : `#${clean}`;
+            })
+            .filter((t) => t.length > 1)
+            .slice(0, 3)
+        : [];
+
+      res.json({ rewritten: rewritten.slice(0, 950), extraHashtags });
+    } catch (error: unknown) {
+      console.error("Gemini rewrite error:", error);
+      res.status(500).json({
+        error:
+          error instanceof Error
+            ? `Lỗi biên tập AI: ${error.message}`
+            : "Không thể viết lại lời bình qua AI.",
+      });
+    }
+  });
+
+  // Public & Admin AI Deep Insight for any moment card
+  app.post("/api/ai/insight", async (req, res) => {
+    try {
+      if (!process.env.GEMINI_API_KEY) {
+        res.status(500).json({ error: "Chưa cấu hình GEMINI_API_KEY trên máy chủ." });
+        return;
+      }
+
+      const body = (req.body ?? {}) as {
+        caption?: string;
+        context?: string;
+        style?: string;
+        locationLabel?: string;
+        tone?: string;
+        brightnessLabel?: string;
+        timeLabel?: string;
+      };
+      const caption = typeof body.caption === "string" ? body.caption.trim().slice(0, 800) : "";
+      if (!caption) {
+        res.status(400).json({ error: "Thiếu nội dung khoảnh khắc để phân tích." });
+        return;
+      }
+
+      const prompt = [
+        `Khoảnh khắc Lumina:`,
+        `- Lời bình: "${caption}"`,
+        body.context ? `- Chủ đề: ${String(body.context).slice(0, 40)}` : "",
+        body.timeLabel ? `- Thời khắc: ${String(body.timeLabel).slice(0, 40)}` : "",
+        body.style ? `- Phong cách: ${String(body.style).slice(0, 40)}` : "",
+        body.locationLabel ? `- Địa điểm: ${String(body.locationLabel).slice(0, 120)}` : "",
+        body.tone ? `- Sắc thái ánh sáng: ${String(body.tone).slice(0, 40)} (${String(body.brightnessLabel || "").slice(0, 40)})` : "",
+        "Hãy viết JSON bằng tiếng Việt tinh tế gồm:",
+        "- story: 1 đoạn tản văn nhỏ 2 câu (tối đa 50 từ) mở rộng cảm xúc của khoảnh khắc này.",
+        "- photographyNote: 1 lời bình ngắn về góc nhìn nhiếp ảnh & nhịp điệu ánh sáng.",
+        "- soundtrack: 1 gợi ý bản nhạc hoặc âm thanh nền phù hợp để vừa ngắm ảnh vừa nghe.",
+        "- promptSuggestion: 1 gợi ý ý tưởng chụp khung hình tiếp nối bộ ảnh này.",
+      ]
+        .filter(Boolean)
+        .join("\n");
+
+      const interaction = await ai.interactions.create({
+        model: "gemini-4-hydrogen",
+        system_instruction:
+          "Bạn là giám tuyển triển lãm nhiếp ảnh tối giản Lumina. Phản hồi 100% tiếng Việt trang nhã.",
+        input: prompt,
+        response_format: {
+          type: "text",
+          mime_type: "application/json",
+          schema: {
+            type: "object",
+            properties: {
+              story: { type: "string" },
+              photographyNote: { type: "string" },
+              soundtrack: { type: "string" },
+              promptSuggestion: { type: "string" },
+            },
+            required: ["story", "photographyNote", "soundtrack", "promptSuggestion"],
+          },
+        },
+        store: false,
+      });
+
+      const parsed = JSON.parse(interaction.output_text?.trim() || "{}") as {
+        story?: string;
+        photographyNote?: string;
+        soundtrack?: string;
+        promptSuggestion?: string;
+      };
+
+      res.json({
+        story: String(parsed.story || "").trim(),
+        photographyNote: String(parsed.photographyNote || "").trim(),
+        soundtrack: String(parsed.soundtrack || "").trim(),
+        promptSuggestion: String(parsed.promptSuggestion || "").trim(),
+      });
+    } catch (error: unknown) {
+      console.error("Gemini insight error:", error);
+      res.status(500).json({
+        error:
+          error instanceof Error
+            ? `Không thể tạo góc nhìn AI: ${error.message}`
+            : "Lỗi khi phân tích góc nhìn AI.",
+      });
+    }
+  });
+
+  // Gemini TTS Audio Narration (gemini-3.8-flash-lite-tts on v1beta)
+  app.post("/api/ai/tts", async (req, res) => {
+    try {
+      if (!process.env.GEMINI_API_KEY) {
+        res.status(500).json({ error: "Chưa cấu hình GEMINI_API_KEY trên máy chủ." });
+        return;
+      }
+
+      const body = (req.body ?? {}) as {
+        text?: string;
+        voice?: string;
+        styleHint?: string;
+      };
+      const text = typeof body.text === "string" ? body.text.trim().slice(0, 900) : "";
+      if (!text) {
+        res.status(400).json({ error: "Thiếu nội dung văn bản để đọc thành tiếng." });
+        return;
+      }
+
+      const voice = VALID_TTS_VOICES.has(body.voice ?? "") ? body.voice! : "Kore";
+      const speechStyle =
+        typeof body.styleHint === "string" && body.styleHint.trim()
+          ? body.styleHint.trim().slice(0, 120)
+          : "Gentle, poetic, unhurried Vietnamese literary journal narrator";
+
+      const interaction = await audioAi.interactions.create({
+        model: "gemini-3.8-flash-lite-tts",
+        input: [
+          {
+            type: "text",
+            text,
+            annotations: [
+              {
+                type: "speech_metadata",
+                style: speechStyle,
+              },
+            ],
+          },
+        ],
+        response_format: { type: "audio" },
+        generation_config: {
+          speech_config: [
+            {
+              voice,
+            },
+          ],
+        },
+        store: false,
+      });
+
+      const audio = interaction.output_audio;
+      if (!audio?.data) {
+        res.status(502).json({
+          error: "Gemini TTS không trả về dữ liệu âm thanh.",
+        });
+        return;
+      }
+
+      res.json({
+        audioBase64: audio.data,
+        mimeType: audio.mime_type || "audio/wav",
+      });
+    } catch (error: unknown) {
+      console.error("Gemini TTS error:", error);
+      res.status(500).json({
+        error:
+          error instanceof Error
+            ? `Không thể tạo giọng đọc AI: ${error.message}`
+            : "Lỗi dịch vụ Gemini TTS.",
+      });
+    }
+  });
+
+  // AI Journal Digest — summarizes all moments into an editorial reflection essay
+  app.post("/api/ai/digest", async (req, res) => {
+    try {
+      if (!process.env.GEMINI_API_KEY) {
+        res.status(500).json({ error: "Chưa cấu hình GEMINI_API_KEY trên máy chủ." });
+        return;
+      }
+
+      const body = (req.body ?? {}) as { moments?: unknown[] };
+      const rawList = Array.isArray(body.moments) ? body.moments.slice(0, 25) : [];
+      if (rawList.length === 0) {
+        res.status(400).json({ error: "Cần ít nhất 1 khoảnh khắc để tổng kết." });
+        return;
+      }
+
+      const serialized = rawList
+        .map((m, idx) => {
+          const item = m as Record<string, unknown>;
+          return `${idx + 1}. [${String(item.context || "")} · ${String(
+            item.timeOfDay || ""
+          )} · ${String(item.style || "")}] ${String(
+            item.locationLabel || "Không rõ nơi chốn"
+          )} — "${String(item.caption || "").slice(0, 220)}" (Tông: ${String(
+            item.tone || ""
+          )})`;
+        })
+        .join("\n");
+
+      const interaction = await ai.interactions.create({
+        model: "gemini-4-hydrogen",
+        system_instruction:
+          "Bạn là tổng biên tập của Lumina. Hãy đọc các trang nhật ký ảnh và viết bài tổng kết tinh tế, sâu lắng bằng tiếng Việt.",
+        input: [
+          "Dưới đây là danh sách các khoảnh khắc gần đây:",
+          serialized,
+          "Trả về JSON với:",
+          "- title: Tiêu đề tản văn tổng kết (5-9 từ, giàu chất thơ).",
+          "- essay: Đoạn tản văn 3-4 câu xâu chuỗi nhịp sống, ánh sáng và tâm trạng chung của tác giả.",
+          "- aestheticSignature: 1 cụm từ đúc kết dấu ấn thẩm mỹ (tối đa 12 từ).",
+          "- nextPhotoIdeas: Mảng đúng 2 gợi ý chủ đề chụp ảnh tiếp theo phù hợp gu của tác giả.",
+        ].join("\n"),
+        response_format: {
+          type: "text",
+          mime_type: "application/json",
+          schema: {
+            type: "object",
+            properties: {
+              title: { type: "string" },
+              essay: { type: "string" },
+              aestheticSignature: { type: "string" },
+              nextPhotoIdeas: { type: "array", items: { type: "string" } },
+            },
+            required: ["title", "essay", "aestheticSignature", "nextPhotoIdeas"],
+          },
+        },
+        store: false,
+      });
+
+      const parsed = JSON.parse(interaction.output_text?.trim() || "{}") as {
+        title?: string;
+        essay?: string;
+        aestheticSignature?: string;
+        nextPhotoIdeas?: string[];
+      };
+
+      res.json({
+        title: String(parsed.title || "Nhịp điệu ánh sáng qua từng khung hình").trim(),
+        essay: String(parsed.essay || "").trim(),
+        aestheticSignature: String(parsed.aestheticSignature || "").trim(),
+        nextPhotoIdeas: Array.isArray(parsed.nextPhotoIdeas)
+          ? parsed.nextPhotoIdeas.map((s) => String(s).trim()).filter(Boolean).slice(0, 3)
+          : [],
+      });
+    } catch (error: unknown) {
+      console.error("Gemini digest error:", error);
+      res.status(500).json({
+        error:
+          error instanceof Error
+            ? `Không thể tạo tổng kết AI: ${error.message}`
+            : "Lỗi khi tạo tổng kết nhật ký AI.",
+      });
+    }
+  });
+
+  // AI Journal Q&A Companion (multi-turn stateless grounded in user's moments)
+  app.post("/api/ai/chat", async (req, res) => {
+    try {
+      if (!process.env.GEMINI_API_KEY) {
+        res.status(500).json({ error: "Chưa cấu hình GEMINI_API_KEY trên máy chủ." });
+        return;
+      }
+
+      const body = (req.body ?? {}) as {
+        question?: string;
+        moments?: unknown[];
+        history?: { role?: string; text?: string }[];
+      };
+
+      const question =
+        typeof body.question === "string" ? body.question.trim().slice(0, 600) : "";
+      if (!question) {
+        res.status(400).json({ error: "Vui lòng nhập câu hỏi." });
+        return;
+      }
+
+      const rawMoments = Array.isArray(body.moments) ? body.moments.slice(0, 25) : [];
+      const momentsContext = rawMoments
+        .map((m, idx) => {
+          const item = m as Record<string, unknown>;
+          return `- Bài #${idx + 1}: "${String(item.caption || "").slice(0, 200)}" | Chủ đề: ${String(
+            item.context || ""
+          )} | Thời khắc: ${String(item.timeOfDay || "")} | Địa điểm: ${String(
+            item.locationLabel || "Chưa gắn"
+          )} | Phong cách: ${String(item.style || "")} | Màu/Tông: ${String(
+            item.tone || ""
+          )} | Ngày: ${String(item.date || "")}`;
+        })
+        .join("\n");
+
+      const recentHistory = Array.isArray(body.history)
+        ? body.history
+            .slice(-6)
+            .map(
+              (h) =>
+                `${h.role === "assistant" ? "Lumina AI" : "Người dùng"}: ${String(
+                  h.text || ""
+                ).slice(0, 400)}`
+            )
+            .join("\n")
+        : "";
+
+      const prompt = [
+        "Dữ liệu nhật ký khoảnh khắc hiện có:",
+        momentsContext || "(Hiện chưa có bài đăng nào)",
+        recentHistory ? `\nLịch sử hội thoại gần đây:\n${recentHistory}` : "",
+        `\nCâu hỏi mới: ${question}`,
+      ]
+        .filter(Boolean)
+        .join("\n");
+
+      const interaction = await ai.interactions.create({
+        model: "gemini-4-hydrogen",
+        system_instruction:
+          "Bạn là Trợ lý Biên tập Lumina — người bạn đồng hành tinh tế hiểu rõ bộ sưu tập ảnh của người dùng. Trả lời bằng tiếng Việt ngắn gọn, rõ ràng, ấm áp và bám sát dữ liệu các khoảnh khắc được cung cấp.",
+        input: prompt,
+        store: false,
+      });
+
+      const answer = interaction.output_text?.trim();
+      if (!answer) {
+        res.status(502).json({ error: "AI chưa trả về câu trả lời." });
+        return;
+      }
+
+      res.json({ answer });
+    } catch (error: unknown) {
+      console.error("Gemini chat error:", error);
+      res.status(500).json({
+        error:
+          error instanceof Error
+            ? `Lỗi trò chuyện AI: ${error.message}`
+            : "Không thể kết nối Trợ lý Lumina AI.",
       });
     }
   });

@@ -11,13 +11,17 @@ import {
   Plus,
   Trash2,
   Star,
+  Music2,
 } from "lucide-react";
 import {
   CaptionStyle,
   ContextCategory,
   DetectedContext,
+  GeoCoordinates,
+  TimeOfDayKey,
   VisualAnalysis,
 } from "../types";
+import { getTimeOfDayMeta } from "../utils/momentMenus";
 import {
   analyzeMultipleImageVisuals,
   compressImageToJpeg,
@@ -27,6 +31,8 @@ import {
   resolveMomentMediaForSave,
 } from "../services/momentService";
 import { VisualAnalysisStrip } from "./VisualAnalysisStrip";
+import { LocationAndTimeFields } from "./LocationAndTimeFields";
+import { AiRewriteBar } from "./AiRewriteBar";
 
 interface UploadModalProps {
   isOpen: boolean;
@@ -78,6 +84,12 @@ export const UploadModal: React.FC<UploadModalProps> = ({
   const [selectedStyle, setSelectedStyle] = useState<CaptionStyle>("Thơ mộng");
   const [selectedContext, setSelectedContext] =
     useState<ContextCategory>("Tự động");
+  const [selectedTimeOfDay, setSelectedTimeOfDay] = useState<
+    "auto" | TimeOfDayKey
+  >("auto");
+  const [capturedAtIso, setCapturedAtIso] = useState<string>(() =>
+    new Date().toISOString()
+  );
   const [detectedContext, setDetectedContext] =
     useState<DetectedContext>("Đời thường");
 
@@ -87,6 +99,16 @@ export const UploadModal: React.FC<UploadModalProps> = ({
   const [captionText, setCaptionText] = useState<string>("");
   const [hashtagsText, setHashtagsText] = useState<string>("");
   const [locationLabel, setLocationLabel] = useState<string>("");
+  const [coordinates, setCoordinates] = useState<GeoCoordinates | undefined>(
+    undefined
+  );
+
+  const [aiSuggestedLocation, setAiSuggestedLocation] = useState<string>("");
+  const [aiPhotoStory, setAiPhotoStory] = useState<string>("");
+  const [aiSoundtrackMood, setAiSoundtrackMood] = useState<string>("");
+  const [aiDetectedTime, setAiDetectedTime] = useState<TimeOfDayKey | null>(
+    null
+  );
 
   const [isCompressing, setIsCompressing] = useState(false);
   const [isAnalyzingAI, setIsAnalyzingAI] = useState(false);
@@ -116,10 +138,17 @@ export const UploadModal: React.FC<UploadModalProps> = ({
     setCaptionText("");
     setHashtagsText("");
     setLocationLabel("");
+    setCoordinates(undefined);
+    setAiSuggestedLocation("");
+    setAiPhotoStory("");
+    setAiSoundtrackMood("");
+    setAiDetectedTime(null);
     setErrorMessage("");
     setVariationSeed(0);
     setSelectedStyle("Thơ mộng");
     setSelectedContext("Tự động");
+    setSelectedTimeOfDay("auto");
+    setCapturedAtIso(new Date().toISOString());
   };
 
   const handleClose = () => {
@@ -192,6 +221,7 @@ export const UploadModal: React.FC<UploadModalProps> = ({
           mimeType: "image/jpeg",
           style,
           context,
+          locationHint: locationLabel.trim() || undefined,
           variationSeed: seed,
         }),
       });
@@ -206,6 +236,10 @@ export const UploadModal: React.FC<UploadModalProps> = ({
         captions?: string[];
         hashtags?: string[];
         detectedContext?: DetectedContext;
+        detectedTimeOfDay?: TimeOfDayKey;
+        suggestedLocation?: string;
+        photoStory?: string;
+        soundtrackMood?: string;
         visualNote?: string;
         error?: string;
       };
@@ -226,6 +260,19 @@ export const UploadModal: React.FC<UploadModalProps> = ({
 
       if (payload.detectedContext) {
         setDetectedContext(payload.detectedContext);
+      }
+
+      if (payload.detectedTimeOfDay) {
+        setAiDetectedTime(payload.detectedTimeOfDay);
+      }
+      if (payload.suggestedLocation) {
+        setAiSuggestedLocation(payload.suggestedLocation);
+      }
+      if (payload.photoStory) {
+        setAiPhotoStory(payload.photoStory);
+      }
+      if (payload.soundtrackMood) {
+        setAiSoundtrackMood(payload.soundtrackMood);
       }
 
       if (payload.visualNote) {
@@ -433,7 +480,10 @@ export const UploadModal: React.FC<UploadModalProps> = ({
         hashtags: parseHashtags(hashtagsText),
         style: selectedStyle,
         context: finalContext,
+        timeOfDay: selectedTimeOfDay === "auto" ? undefined : selectedTimeOfDay,
+        capturedAt: capturedAtIso,
         locationLabel: locationLabel.trim() || undefined,
+        coordinates,
         visualAnalysis,
         authorUid: firebaseUid,
       });
@@ -714,7 +764,7 @@ export const UploadModal: React.FC<UploadModalProps> = ({
                 {/* Context Selector */}
                 <div>
                   <label className="block text-[10px] tracking-[0.16em] uppercase text-[#8C8275] mb-2">
-                    Ngữ cảnh khoảnh khắc
+                    Ngữ cảnh / Hoạt động
                   </label>
                   <div className="flex flex-nowrap sm:flex-wrap gap-2 overflow-x-auto no-scrollbar pb-1 sm:pb-0">
                     {CONTEXTS.map((ctx) => {
@@ -817,9 +867,51 @@ export const UploadModal: React.FC<UploadModalProps> = ({
                       })}
                     </div>
                   )}
+
+                  {/* Rich Gemini Vision Insights (Photo Story, Soundtrack, Time-of-day detection) */}
+                  {!isAnalyzingAI &&
+                    (aiPhotoStory || aiSoundtrackMood || aiDetectedTime) && (
+                      <div className="pt-3 border-t border-[#E2DDD5] space-y-2 text-[12px] text-[#8C8275]">
+                        {aiPhotoStory && (
+                          <div className="bg-white border border-[#E2DDD5] p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                            <p className="text-[#1C1B19]/90 leading-relaxed">
+                              <strong className="text-[10px] tracking-[0.14em] uppercase text-[#8A6B49] mr-2">
+                                Tản văn AI:
+                              </strong>
+                              {aiPhotoStory}
+                            </p>
+                            <button
+                              type="button"
+                              onClick={() => setCaptionText(aiPhotoStory)}
+                              className="min-h-[34px] px-2.5 border border-[#E2DDD5] hover:border-[#8A6B49] text-[10px] tracking-[0.12em] uppercase text-[#1C1B19] shrink-0 cursor-pointer"
+                            >
+                              Dùng làm caption
+                            </button>
+                          </div>
+                        )}
+
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          {aiSoundtrackMood && (
+                            <span className="inline-flex items-center gap-1.5 text-[#8C8275]">
+                              <Music2 className="w-3.5 h-3.5 text-[#8A6B49]" />
+                              <span>Âm thanh gợi ý: {aiSoundtrackMood}</span>
+                            </span>
+                          )}
+                          {aiDetectedTime && (
+                            <button
+                              type="button"
+                              onClick={() => setSelectedTimeOfDay(aiDetectedTime)}
+                              className="text-[11px] text-[#8A6B49] hover:text-[#1C1B19] underline underline-offset-4 cursor-pointer"
+                            >
+                              AI nhận diện: {getTimeOfDayMeta(aiDetectedTime).shortLabel} (Chạm để áp dụng)
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    )}
                 </div>
 
-                {/* Editable Caption, Hashtags, Location */}
+                {/* Editable Caption & AI Rewrite Toolbar */}
                 <div className="space-y-3">
                   <div>
                     <label
@@ -838,41 +930,58 @@ export const UploadModal: React.FC<UploadModalProps> = ({
                     />
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div>
-                      <label
-                        htmlFor="hashtags-editor"
-                        className="block text-[10px] tracking-[0.16em] uppercase text-[#8C8275] mb-1.5"
-                      >
-                        Hashtag (cách nhau bằng dấu cách)
-                      </label>
-                      <input
-                        id="hashtags-editor"
-                        type="text"
-                        value={hashtagsText}
-                        onChange={(e) => setHashtagsText(e.target.value)}
-                        placeholder="#caphesang #nangsom #lumina"
-                        className="w-full min-h-[44px] px-3.5 border border-[#E2DDD5] bg-white text-[16px] sm:text-[13px] text-[#1C1B19] placeholder:text-[#8C8275] focus:outline-none focus:border-[#8A6B49]"
-                      />
-                    </div>
+                  <AiRewriteBar
+                    caption={captionText}
+                    context={
+                      selectedContext === "Tự động"
+                        ? detectedContext
+                        : selectedContext
+                    }
+                    locationLabel={locationLabel}
+                    getAuthToken={getAuthToken}
+                    onApplyRewrite={(nextCap, extraTags) => {
+                      setCaptionText(nextCap);
+                      if (extraTags.length > 0) {
+                        const existing = parseHashtags(hashtagsText);
+                        const merged = Array.from(
+                          new Set([...existing, ...extraTags])
+                        ).slice(0, 8);
+                        setHashtagsText(merged.join(" "));
+                      }
+                    }}
+                    onError={(msg) => setErrorMessage(msg)}
+                  />
 
-                    <div>
-                      <label
-                        htmlFor="location-editor"
-                        className="block text-[10px] tracking-[0.16em] uppercase text-[#8C8275] mb-1.5"
-                      >
-                        Địa điểm (tuỳ chọn)
-                      </label>
-                      <input
-                        id="location-editor"
-                        type="text"
-                        value={locationLabel}
-                        onChange={(e) => setLocationLabel(e.target.value)}
-                        placeholder="Ví dụ: Quận 3, Sài Gòn"
-                        className="w-full min-h-[44px] px-3.5 border border-[#E2DDD5] bg-white text-[16px] sm:text-[13px] text-[#1C1B19] placeholder:text-[#8C8275] focus:outline-none focus:border-[#8A6B49]"
-                      />
-                    </div>
+                  <div>
+                    <label
+                      htmlFor="hashtags-editor"
+                      className="block text-[10px] tracking-[0.16em] uppercase text-[#8C8275] mb-1.5"
+                    >
+                      Hashtag (cách nhau bằng dấu cách)
+                    </label>
+                    <input
+                      id="hashtags-editor"
+                      type="text"
+                      value={hashtagsText}
+                      onChange={(e) => setHashtagsText(e.target.value)}
+                      placeholder="#caphesang #nangsom #lumina"
+                      className="w-full min-h-[44px] px-3.5 border border-[#E2DDD5] bg-white text-[16px] sm:text-[13px] text-[#1C1B19] placeholder:text-[#8C8275] focus:outline-none focus:border-[#8A6B49]"
+                    />
                   </div>
+
+                  {/* Quick Time Presets + GPS/Manual Location & Coordinates */}
+                  <LocationAndTimeFields
+                    capturedAtIso={capturedAtIso}
+                    onChangeCapturedAtIso={setCapturedAtIso}
+                    timeOfDay={selectedTimeOfDay}
+                    onChangeTimeOfDay={setSelectedTimeOfDay}
+                    allowAutoTimeOfDay
+                    locationLabel={locationLabel}
+                    onChangeLocationLabel={setLocationLabel}
+                    coordinates={coordinates}
+                    onChangeCoordinates={setCoordinates}
+                    aiSuggestedLocation={aiSuggestedLocation}
+                  />
                 </div>
               </div>
             </div>

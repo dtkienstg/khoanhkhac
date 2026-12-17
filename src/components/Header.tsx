@@ -66,28 +66,27 @@ export const Header: React.FC<HeaderProps> = ({
 
   return (
     <>
-      {/* Top utility bar — non-sticky so it scrolls naturally */}
-      <div className="bg-[#ECE8E0] border-b border-[#E2DDD5] text-[#8C8275] text-[11px] tracking-[0.14em] uppercase">
-        <div className="max-w-7xl mx-auto px-4 sm:px-8 min-h-9 py-1.5 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2 min-w-0">
-            <p className="truncate">
-              {siteContent.utilityBarText} ·{" "}
-              <span className="tabular-nums">{totalMoments}</span> bản ghi
-              {isAdmin ? " · Chế độ Quản trị" : ""}
-            </p>
-            {isAdmin && isEditMode && (
-              <button
-                type="button"
-                onClick={() => onOpenSiteEditor("brand")}
-                className="px-2 py-0.5 border border-[#8A6B49] bg-white text-[#8A6B49] hover:bg-[#8A6B49] hover:text-white text-[10px] tracking-[0.12em] uppercase transition-colors cursor-pointer shrink-0"
-              >
-                Sửa đầu trang
-              </button>
-            )}
-          </div>
+      {/* Compact Admin Utility Bar (hidden for regular visitors to keep layout clean) */}
+      {isAdmin && (
+        <div className="bg-[#ECE8E0] border-b border-[#E2DDD5] text-[#8C8275] text-[11px] tracking-[0.14em] uppercase">
+          <div className="max-w-7xl mx-auto px-4 sm:px-8 min-h-9 py-1.5 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2 min-w-0">
+              <p className="truncate">
+                Chế độ Quản trị ·{" "}
+                <span className="tabular-nums">{totalMoments}</span> bản ghi
+              </p>
+              {isEditMode && (
+                <button
+                  type="button"
+                  onClick={() => onOpenSiteEditor("brand")}
+                  className="px-2 py-0.5 border border-[#8A6B49] bg-white text-[#8A6B49] hover:bg-[#8A6B49] hover:text-white text-[10px] tracking-[0.12em] uppercase transition-colors cursor-pointer shrink-0"
+                >
+                  Sửa đầu trang
+                </button>
+              )}
+            </div>
 
-          <div className="flex items-center gap-3 sm:gap-4 shrink-0">
-            {isAdmin && (
+            <div className="flex items-center gap-3 sm:gap-4 shrink-0">
               <button
                 type="button"
                 onClick={onToggleEditMode}
@@ -100,21 +99,21 @@ export const Header: React.FC<HeaderProps> = ({
                 <Pencil className="w-3 h-3" />
                 <span>{isEditMode ? "Đang bật sửa trang" : "Sửa toàn trang"}</span>
               </button>
-            )}
 
-            {isAdmin && canSeedCloud && (
-              <button
-                type="button"
-                onClick={onSeedSamplesToCloud}
-                className="inline-flex items-center gap-1.5 text-[#8A6B49] hover:text-[#1C1B19] transition-colors whitespace-nowrap cursor-pointer py-1"
-              >
-                <Database className="w-3 h-3" />
-                <span>Lưu 4 bài mẫu lên Firebase</span>
-              </button>
-            )}
+              {canSeedCloud && (
+                <button
+                  type="button"
+                  onClick={onSeedSamplesToCloud}
+                  className="inline-flex items-center gap-1.5 text-[#8A6B49] hover:text-[#1C1B19] transition-colors whitespace-nowrap cursor-pointer py-1"
+                >
+                  <Database className="w-3 h-3" />
+                  <span>Lưu 4 bài mẫu lên Firebase</span>
+                </button>
+              )}
+            </div>
           </div>
         </div>
-      </div>
+      )}
 
       {/* Sticky Architectural Header */}
       <header
@@ -174,7 +173,7 @@ export const Header: React.FC<HeaderProps> = ({
           {/* Zone 2: Desktop Navigation Tabs */}
           <nav
             aria-label="Điều hướng chính"
-            className="hidden md:flex items-center gap-8"
+            className="hidden md:flex items-center gap-6 lg:gap-8"
           >
             {navItems.map((item) => {
               const isActive = activeTab === item.key;
@@ -262,12 +261,12 @@ export const Header: React.FC<HeaderProps> = ({
                 key={item.key}
                 type="button"
                 onClick={() => onSelectTab(item.key)}
-                className={`min-h-[44px] flex flex-col items-center justify-center gap-1 transition-colors cursor-pointer ${
+                className={`min-h-[44px] flex flex-col items-center justify-center gap-1 transition-colors cursor-pointer px-1 ${
                   isActive ? "text-[#8A6B49]" : "text-[#8C8275]"
                 }`}
               >
                 {item.icon}
-                <span className="text-[10px] font-medium tracking-[0.14em] uppercase whitespace-nowrap">
+                <span className="text-[10px] font-medium tracking-[0.08em] uppercase whitespace-nowrap truncate max-w-full">
                   {item.label}
                   {typeof item.count === "number" ? ` (${item.count})` : ""}
                 </span>

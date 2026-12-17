@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { Hash, Pencil } from "lucide-react";
+import { Pencil } from "lucide-react";
 import {
   CaptionStyle,
   DetectedContext,
@@ -7,6 +7,8 @@ import {
   SiteContent,
   SiteEditorTab,
 } from "../types";
+import { getDisplayDate } from "../utils/locationAndTime";
+import { AiJournalStudio } from "./AiJournalStudio";
 
 function useCountUp(target: number, duration = 680): number {
   const [value, setValue] = useState(target);
@@ -43,7 +45,6 @@ interface StatsViewProps {
   isAdmin: boolean;
   isEditMode: boolean;
   onOpenSiteEditor: (tab: SiteEditorTab) => void;
-  onFilterByHashtag: (tag: string) => void;
   onFilterByStyle: (style: CaptionStyle) => void;
 }
 
@@ -63,7 +64,6 @@ export const StatsView: React.FC<StatsViewProps> = ({
   isAdmin,
   isEditMode,
   onOpenSiteEditor,
-  onFilterByHashtag,
   onFilterByStyle,
 }) => {
   const [barsReady, setBarsReady] = useState(false);
@@ -77,8 +77,9 @@ export const StatsView: React.FC<StatsViewProps> = ({
     const totalMoments = posts.length;
     const uniqueDays = new Set(
       posts.map((p) => {
-        const d = new Date(p.createdAt);
-        return Number.isNaN(d.getTime()) ? p.createdAt : d.toISOString().slice(0, 10);
+        const displayIso = getDisplayDate(p);
+        const d = new Date(displayIso);
+        return Number.isNaN(d.getTime()) ? displayIso : d.toISOString().slice(0, 10);
       })
     ).size;
 
@@ -97,18 +98,6 @@ export const StatsView: React.FC<StatsViewProps> = ({
       return { ctx, count, pct };
     }).filter((item) => item.count > 0);
 
-    const hashtagMap = new Map<string, number>();
-    for (const post of posts) {
-      for (const tag of post.hashtags) {
-        const normalized = tag.toLowerCase();
-        hashtagMap.set(normalized, (hashtagMap.get(normalized) ?? 0) + 1);
-      }
-    }
-
-    const topHashtags = Array.from(hashtagMap.entries())
-      .map(([tag, count]) => ({ tag, count }))
-      .sort((a, b) => b.count - a.count || a.tag.localeCompare(b.tag));
-
     return {
       totalMoments,
       uniqueDays,
@@ -116,7 +105,6 @@ export const StatsView: React.FC<StatsViewProps> = ({
       totalSaved,
       styleCounts,
       contextCounts,
-      topHashtags,
     };
   }, [posts]);
 
@@ -243,70 +231,39 @@ export const StatsView: React.FC<StatsViewProps> = ({
           </div>
         </div>
 
-        {/* Context Distribution + Featured Hashtags */}
-        <div className="lg:col-span-5 flex flex-col gap-6">
-          <div className="bg-white border border-[#E2DDD5] p-6 sm:p-8 space-y-5">
-            <div className="border-b border-[#E2DDD5] pb-4">
-              <p className="text-[10px] tracking-[0.16em] uppercase text-[#8C8275] mb-1">
-                Chủ đề đời thường
-              </p>
-              <h3 className="font-serif text-[26px] text-[#1C1B19] font-normal">
-                Ngữ cảnh nổi bật
-              </h3>
-            </div>
-
-            {stats.contextCounts.length === 0 ? (
-              <p className="text-[13px] text-[#8C8275]">Chưa có dữ liệu ngữ cảnh.</p>
-            ) : (
-              <div className="space-y-3">
-                {stats.contextCounts.map((item) => (
-                  <div
-                    key={item.ctx}
-                    className="flex items-center justify-between text-[13px] border-b border-[#F5F3EF] pb-2.5 last:border-b-0 last:pb-0"
-                  >
-                    <span className="text-[#1C1B19]">{item.ctx}</span>
-                    <span className="text-[#8C8275] tabular-nums">
-                      {item.count} bài ({item.pct}%)
-                    </span>
-                  </div>
-                ))}
-              </div>
-            )}
+        {/* Context Distribution */}
+        <div className="lg:col-span-5 bg-white border border-[#E2DDD5] p-6 sm:p-8 space-y-5">
+          <div className="border-b border-[#E2DDD5] pb-4">
+            <p className="text-[10px] tracking-[0.16em] uppercase text-[#8C8275] mb-1">
+              Chủ đề đời thường
+            </p>
+            <h3 className="font-serif text-[26px] text-[#1C1B19] font-normal">
+              Ngữ cảnh nổi bật
+            </h3>
           </div>
 
-          <div className="bg-white border border-[#E2DDD5] p-6 sm:p-8 space-y-4 flex-1">
-            <div className="border-b border-[#E2DDD5] pb-4">
-              <p className="text-[10px] tracking-[0.16em] uppercase text-[#8C8275] mb-1">
-                Từ khóa lưu trữ
-              </p>
-              <h3 className="font-serif text-[26px] text-[#1C1B19] font-normal">
-                Hashtag nổi bật
-              </h3>
+          {stats.contextCounts.length === 0 ? (
+            <p className="text-[13px] text-[#8C8275]">Chưa có dữ liệu ngữ cảnh.</p>
+          ) : (
+            <div className="space-y-3">
+              {stats.contextCounts.map((item) => (
+                <div
+                  key={item.ctx}
+                  className="flex items-center justify-between text-[13px] border-b border-[#F5F3EF] pb-2.5 last:border-b-0 last:pb-0"
+                >
+                  <span className="text-[#1C1B19]">{item.ctx}</span>
+                  <span className="text-[#8C8275] tabular-nums">
+                    {item.count} bài ({item.pct}%)
+                  </span>
+                </div>
+              ))}
             </div>
-
-            {stats.topHashtags.length === 0 ? (
-              <p className="text-[13px] text-[#8C8275]">Chưa có hashtag nào.</p>
-            ) : (
-              <div className="flex flex-wrap gap-2">
-                {stats.topHashtags.map((item) => (
-                  <button
-                    key={item.tag}
-                    type="button"
-                    onClick={() => onFilterByHashtag(item.tag)}
-                    className="min-h-[44px] px-3.5 border border-[#E2DDD5] bg-[#FAF9F6] hover:border-[#8A6B49] hover:bg-white text-[12px] text-[#1C1B19] inline-flex items-center gap-1.5 transition-colors cursor-pointer"
-                  >
-                    <Hash className="w-3.5 h-3.5 text-[#8A6B49]" />
-                    <span>{item.tag.replace(/^#/, "")}</span>
-                    <span className="text-[#8C8275] tabular-nums ml-1">
-                      ({item.count})
-                    </span>
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
+          )}
         </div>
       </div>
+
+      {/* Gemini AI Journal Digest & Q&A Companion */}
+      <AiJournalStudio posts={posts} />
     </section>
   );
 };

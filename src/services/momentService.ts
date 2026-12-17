@@ -29,8 +29,10 @@ import {
   CaptionStyle,
   CommentItem,
   DetectedContext,
+  GeoCoordinates,
   MomentPost,
   SiteContent,
+  TimeOfDayKey,
   VisualAnalysis,
 } from "../types";
 
@@ -166,6 +168,26 @@ export function subscribeMoments(
           ? d.storagePaths.map(String).filter(Boolean)
           : undefined;
 
+        const rawCoords = d.coordinates as
+          | { lat?: unknown; lng?: unknown }
+          | undefined;
+        const coordinates: GeoCoordinates | undefined =
+          rawCoords &&
+          typeof rawCoords.lat === "number" &&
+          typeof rawCoords.lng === "number" &&
+          rawCoords.lat >= -90 &&
+          rawCoords.lat <= 90 &&
+          rawCoords.lng >= -180 &&
+          rawCoords.lng <= 180
+            ? { lat: rawCoords.lat, lng: rawCoords.lng }
+            : undefined;
+
+        const capturedAt =
+          typeof d.capturedAt === "string" &&
+          !Number.isNaN(new Date(d.capturedAt).getTime())
+            ? d.capturedAt
+            : undefined;
+
         return {
           id,
           imageUrl,
@@ -177,10 +199,19 @@ export function subscribeMoments(
           hashtags: Array.isArray(d.hashtags) ? d.hashtags.map(String) : [],
           style: (d.style as CaptionStyle) || "Thơ mộng",
           context: (d.context as DetectedContext) || "Đời thường",
+          timeOfDay:
+            d.timeOfDay === "ban-mai" ||
+            d.timeOfDay === "giua-trua" ||
+            d.timeOfDay === "hoang-hon" ||
+            d.timeOfDay === "dem-tinh"
+              ? (d.timeOfDay as TimeOfDayKey)
+              : undefined,
+          capturedAt,
           locationLabel:
             typeof d.locationLabel === "string" && d.locationLabel.trim()
               ? d.locationLabel
               : undefined,
+          coordinates,
           likes: typeof d.likes === "number" ? d.likes : 0,
           isLiked: likedIds.has(id),
           isSaved: savedIds.has(id),
@@ -201,7 +232,8 @@ export function subscribeMoments(
 
       items.sort(
         (a, b) =>
-          new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+          new Date(b.capturedAt || b.createdAt).getTime() -
+          new Date(a.capturedAt || a.createdAt).getTime()
       );
       onData(items);
     },
@@ -516,9 +548,34 @@ export interface CreateMomentInput {
   hashtags: string[];
   style: CaptionStyle;
   context: DetectedContext;
+  timeOfDay?: TimeOfDayKey;
+  capturedAt?: string;
   locationLabel?: string;
+  coordinates?: GeoCoordinates;
   visualAnalysis: VisualAnalysis;
   authorUid: string;
+}
+
+function sanitizeCoordinates(
+  coords?: GeoCoordinates | null
+): GeoCoordinates | undefined {
+  if (!coords) return undefined;
+  if (
+    typeof coords.lat !== "number" ||
+    typeof coords.lng !== "number" ||
+    Number.isNaN(coords.lat) ||
+    Number.isNaN(coords.lng) ||
+    coords.lat < -90 ||
+    coords.lat > 90 ||
+    coords.lng < -180 ||
+    coords.lng > 180
+  ) {
+    return undefined;
+  }
+  return {
+    lat: Number(coords.lat.toFixed(5)),
+    lng: Number(coords.lng.toFixed(5)),
+  };
 }
 
 export async function createMomentInFirestore(
@@ -551,6 +608,12 @@ export async function createMomentInFirestore(
       updatedAt: serverTimestamp(),
     };
 
+    if (input.timeOfDay) {
+      payload.timeOfDay = input.timeOfDay;
+    }
+    if (input.capturedAt && !Number.isNaN(new Date(input.capturedAt).getTime())) {
+      payload.capturedAt = input.capturedAt.slice(0, 40);
+    }
     if (input.storagePath) {
       payload.storagePath = input.storagePath.slice(0, 256);
     }
@@ -561,6 +624,10 @@ export async function createMomentInFirestore(
     }
     if (input.locationLabel && input.locationLabel.trim()) {
       payload.locationLabel = input.locationLabel.trim().slice(0, 120);
+    }
+    const cleanCoords = sanitizeCoordinates(input.coordinates);
+    if (cleanCoords) {
+      payload.coordinates = cleanCoords;
     }
 
     await setDoc(doc(db, MOMENTS_COLLECTION, input.id), payload);
@@ -578,7 +645,10 @@ export interface UpdateMomentInput {
   hashtags: string[];
   style: CaptionStyle;
   context: DetectedContext;
+  timeOfDay?: TimeOfDayKey;
+  capturedAt?: string;
   locationLabel?: string;
+  coordinates?: GeoCoordinates | null;
   likes?: number;
   visualAnalysis?: VisualAnalysis;
 }
@@ -597,6 +667,16 @@ export async function updateMomentInFirestore(
       locationLabel: (patch.locationLabel ?? "").trim().slice(0, 120),
       updatedAt: serverTimestamp(),
     };
+    if (patch.timeOfDay) {
+      updatePayload.timeOfDay = patch.timeOfDay;
+    }
+    if (patch.capturedAt && !Number.isNaN(new Date(patch.capturedAt).getTime())) {
+      updatePayload.capturedAt = patch.capturedAt.slice(0, 40);
+    }
+    const cleanCoords = sanitizeCoordinates(patch.coordinates);
+    if (cleanCoords) {
+      updatePayload.coordinates = cleanCoords;
+    }
     if (patch.imageUrls && patch.imageUrls.length > 0) {
       const cleanedUrls = patch.imageUrls
         .filter(Boolean)
@@ -672,8 +752,17 @@ export async function seedSampleMomentsToFirestore(uid: string): Promise<void> {
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       };
+      if (sample.timeOfDay) {
+        payload.timeOfDay = sample.timeOfDay;
+      }
+      if (sample.createdAt) {
+        payload.capturedAt = sample.createdAt;
+      }
       if (sample.locationLabel) {
         payload.locationLabel = sample.locationLabel.slice(0, 120);
+      }
+      if (sample.coordinates) {
+        payload.coordinates = sanitizeCoordinates(sample.coordinates);
       }
       batch.set(refDoc, payload);
     }

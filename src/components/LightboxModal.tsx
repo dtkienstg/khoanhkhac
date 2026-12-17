@@ -7,10 +7,16 @@ import {
   ChevronRight,
   Play,
   Pause,
+  Volume2,
+  Square,
+  Loader2,
+  MapPin,
 } from "lucide-react";
 import { getPostImages } from "../data/samplePosts";
 import { MomentPost } from "../types";
+import { formatCoordinates, getDisplayDate } from "../utils/locationAndTime";
 import { formatVietnameseDate } from "../utils/storage";
+import { requestAiSpeech } from "../services/aiService";
 
 interface LightboxModalProps {
   post: MomentPost | null;
@@ -40,6 +46,10 @@ export const LightboxModal: React.FC<LightboxModalProps> = ({
   });
   const touchStartRef = useRef<{ x: number; y: number } | null>(null);
   const swipeTriggeredRef = useRef(false);
+  const speechAudioRef = useRef<HTMLAudioElement | null>(null);
+  const [isSpeechLoading, setIsSpeechLoading] = useState(false);
+  const [isSpeechPlaying, setIsSpeechPlaying] = useState(false);
+  const [speechCache, setSpeechCache] = useState<Record<string, string>>({});
 
   const postImages = post ? getPostImages(post) : [];
   const safePhotoIndex = Math.min(
@@ -53,6 +63,11 @@ export const LightboxModal: React.FC<LightboxModalProps> = ({
     setPhotoIndex(initialPhotoIndex);
     setIsZoomed(false);
     setZoomOrigin({ x: 50, y: 50 });
+    if (speechAudioRef.current) {
+      speechAudioRef.current.pause();
+      speechAudioRef.current = null;
+    }
+    setIsSpeechPlaying(false);
   }, [post?.id, initialPhotoIndex]);
 
   const handleStepPrev = useCallback(() => {
@@ -102,6 +117,57 @@ export const LightboxModal: React.FC<LightboxModalProps> = ({
     }, 4500);
     return () => window.clearInterval(timer);
   }, [post, isSlideshow, canNavigate, handleStepNext]);
+
+  useEffect(() => {
+    if (!post && speechAudioRef.current) {
+      speechAudioRef.current.pause();
+      speechAudioRef.current = null;
+      setIsSpeechPlaying(false);
+    }
+  }, [post]);
+
+  const handleToggleSpeech = async () => {
+    if (!post) return;
+    if (isSpeechPlaying && speechAudioRef.current) {
+      speechAudioRef.current.pause();
+      speechAudioRef.current.currentTime = 0;
+      setIsSpeechPlaying(false);
+      return;
+    }
+    if (isSpeechLoading) return;
+
+    const playUrl = async (url: string) => {
+      if (speechAudioRef.current) {
+        speechAudioRef.current.pause();
+      }
+      const audio = new Audio(url);
+      speechAudioRef.current = audio;
+      audio.onended = () => setIsSpeechPlaying(false);
+      audio.onerror = () => setIsSpeechPlaying(false);
+      setIsSpeechPlaying(true);
+      await audio.play();
+    };
+
+    const cached = speechCache[post.id];
+    if (cached) {
+      await playUrl(cached);
+      return;
+    }
+
+    setIsSpeechLoading(true);
+    try {
+      const audioUrl = await requestAiSpeech({
+        text: post.caption,
+        voice: "Kore",
+      });
+      setSpeechCache((prev) => ({ ...prev, [post.id]: audioUrl }));
+      await playUrl(audioUrl);
+    } catch {
+      setIsSpeechPlaying(false);
+    } finally {
+      setIsSpeechLoading(false);
+    }
+  };
 
   if (!post) return null;
 
@@ -186,11 +252,32 @@ export const LightboxModal: React.FC<LightboxModalProps> = ({
             ·
           </span>
           <span className="tabular-nums hidden sm:inline">
-            {formatVietnameseDate(post.createdAt)}
+            {formatVietnameseDate(getDisplayDate(post))}
           </span>
         </div>
 
         <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={handleToggleSpeech}
+            disabled={isSpeechLoading}
+            className={`min-h-[44px] px-3.5 border text-[11px] tracking-[0.14em] uppercase inline-flex items-center gap-2 transition-colors cursor-pointer ${
+              isSpeechPlaying
+                ? "border-[#8A6B49] bg-[#8A6B49] text-white"
+                : "border-white/25 hover:border-white text-white"
+            }`}
+          >
+            {isSpeechLoading ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+            ) : isSpeechPlaying ? (
+              <Square className="w-3.5 h-3.5 fill-white" />
+            ) : (
+              <Volume2 className="w-3.5 h-3.5" />
+            )}
+            <span className="hidden sm:inline">
+              {isSpeechLoading ? "Tạo giọng..." : isSpeechPlaying ? "Dừng đọc" : "Nghe AI"}
+            </span>
+          </button>
           {canNavigate && (
             <button
               type="button"
@@ -341,6 +428,23 @@ export const LightboxModal: React.FC<LightboxModalProps> = ({
         </p>
 
         <div className="flex flex-wrap items-center justify-center gap-3 sm:gap-4 text-[11px] text-[#C9C2B8]">
+          {post.locationLabel && (
+            <>
+              <span className="inline-flex items-center gap-1 text-white/90">
+                <MapPin className="w-3 h-3 text-[#C89B6E]" />
+                {post.locationLabel}
+              </span>
+              <span aria-hidden="true">·</span>
+            </>
+          )}
+          {post.coordinates && (
+            <>
+              <span className="tabular-nums text-[#C89B6E]">
+                {formatCoordinates(post.coordinates)}
+              </span>
+              <span aria-hidden="true">·</span>
+            </>
+          )}
           <span>
             Chạm vào ảnh để phóng to · Vuốt hoặc bấm ← → để chuyển ảnh
           </span>

@@ -8,6 +8,11 @@ import {
   Lock,
   Loader2,
   Pencil,
+  Compass,
+  Clock,
+  MapPin,
+  Palette,
+  SlidersHorizontal,
 } from "lucide-react";
 import { onAuthStateChanged, signOut, User } from "firebase/auth";
 import { ADMIN_EMAIL, auth } from "./firebase";
@@ -16,12 +21,22 @@ import {
   CaptionStyle,
   CommentItem,
   DetectedContext,
+  GeoCoordinates,
+  MenuDimensionKey,
   MomentPost,
   SiteContent,
   SiteEditorTab,
   TabKey,
+  TimeOfDayKey,
   VisualAnalysis,
 } from "./types";
+import {
+  ACTIVITY_MENUS,
+  buildLocationMenus,
+  getEffectiveTimeOfDay,
+  MOOD_MENUS,
+  TIME_OF_DAY_MENUS,
+} from "./utils/momentMenus";
 import {
   addCommentToMomentInFirestore,
   deleteCommentFromMomentInFirestore,
@@ -35,6 +50,7 @@ import {
 import { Header } from "./components/Header";
 import { HeroBanner } from "./components/HeroBanner";
 import { PostCard } from "./components/PostCard";
+import { MenusView, SelectedMomentMenu } from "./components/MenusView";
 import { UploadModal } from "./components/UploadModal";
 import { EditPostModal } from "./components/EditPostModal";
 import { SiteEditorModal } from "./components/SiteEditorModal";
@@ -111,7 +127,11 @@ export default function App() {
   const [selectedStyleFilter, setSelectedStyleFilter] = useState<
     "Tất cả" | CaptionStyle
   >("Tất cả");
-  const [selectedHashtag, setSelectedHashtag] = useState<string>("");
+  const [isFilterDrawerOpen, setIsFilterDrawerOpen] = useState<boolean>(false);
+  const [activeMenuDimension, setActiveMenuDimension] =
+    useState<MenuDimensionKey>("all");
+  const [selectedMenuItem, setSelectedMenuItem] =
+    useState<SelectedMomentMenu | null>(null);
 
   // Modals
   const [isAuthOpen, setIsAuthOpen] = useState(false);
@@ -257,34 +277,19 @@ export default function App() {
 
   const savedPosts = useMemo(() => posts.filter((p) => p.isSaved), [posts]);
 
-  const allHashtags = useMemo(() => {
-    const counts = new Map<string, number>();
-    for (const post of posts) {
-      for (const tag of post.hashtags) {
-        const norm = tag.toLowerCase();
-        counts.set(norm, (counts.get(norm) ?? 0) + 1);
-      }
-    }
-    return Array.from(counts.entries())
-      .sort((a, b) => b[1] - a[1])
-      .slice(0, 8)
-      .map(([tag]) => tag);
-  }, [posts]);
+  const locationMenus = useMemo(() => buildLocationMenus(posts), [posts]);
 
   const filteredPosts = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return posts.filter((post) => {
+      if (selectedMenuItem && !selectedMenuItem.predicate(post)) {
+        return false;
+      }
       if (
         selectedStyleFilter !== "Tất cả" &&
         post.style !== selectedStyleFilter
       ) {
         return false;
-      }
-      if (selectedHashtag) {
-        const hasTag = post.hashtags.some(
-          (t) => t.toLowerCase() === selectedHashtag.toLowerCase()
-        );
-        if (!hasTag) return false;
       }
       if (q) {
         const haystack = [
@@ -300,7 +305,7 @@ export default function App() {
       }
       return true;
     });
-  }, [posts, searchQuery, selectedStyleFilter, selectedHashtag]);
+  }, [posts, searchQuery, selectedStyleFilter, selectedMenuItem]);
 
   const handleToggleLike = (id: string) => {
     setLikedIds((prev) => {
@@ -369,7 +374,10 @@ export default function App() {
       hashtags: string[];
       style: CaptionStyle;
       context: DetectedContext;
+      timeOfDay?: TimeOfDayKey;
+      capturedAt?: string;
       locationLabel?: string;
+      coordinates?: GeoCoordinates | null;
       likes?: number;
       visualAnalysis?: VisualAnalysis;
     }
@@ -463,16 +471,6 @@ export default function App() {
     setIsSiteEditorOpen(true);
   };
 
-  const handleJumpToHashtag = (tag: string) => {
-    setSelectedHashtag((curr) =>
-      curr.toLowerCase() === tag.toLowerCase() ? "" : tag
-    );
-    setActiveTab("feed");
-    window.setTimeout(() => {
-      feedSectionRef.current?.scrollIntoView({ behavior: "smooth" });
-    }, 80);
-  };
-
   const handleJumpToStyle = (style: CaptionStyle) => {
     setSelectedStyleFilter(style);
     setActiveTab("feed");
@@ -481,10 +479,27 @@ export default function App() {
     }, 80);
   };
 
+  const handleSelectMomentMenu = (selection: SelectedMomentMenu) => {
+    setSelectedMenuItem(selection);
+    setActiveMenuDimension(selection.dimension);
+    setSelectedStyleFilter("Tất cả");
+    setActiveTab("feed");
+    window.setTimeout(() => {
+      feedSectionRef.current?.scrollIntoView({ behavior: "smooth" });
+    }, 80);
+  };
+
+  const resetAllFilters = () => {
+    setSearchQuery("");
+    setSelectedStyleFilter("Tất cả");
+    setSelectedMenuItem(null);
+    setActiveMenuDimension("all");
+  };
+
   const hasActiveFilters =
     Boolean(searchQuery.trim()) ||
     selectedStyleFilter !== "Tất cả" ||
-    Boolean(selectedHashtag);
+    Boolean(selectedMenuItem);
 
   const ringRadius = 19;
   const ringCircumference = 2 * Math.PI * ringRadius;
@@ -564,79 +579,375 @@ export default function App() {
                     )}
                   </div>
 
-                  {/* Search Box */}
-                  <div className="relative w-full md:w-80">
-                    <Search className="w-4 h-4 text-[#8C8275] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                    <input
-                      type="search"
-                      value={searchQuery}
-                      onChange={(e) => setSearchQuery(e.target.value)}
-                      placeholder="Tìm caption, ngữ cảnh, #hashtag..."
-                      aria-label="Tìm kiếm khoảnh khắc"
-                      className="w-full min-h-[44px] pl-10 pr-10 bg-white border border-[#E2DDD5] text-[16px] sm:text-[13px] text-[#1C1B19] placeholder:text-[#8C8275] focus:outline-none focus:border-[#8A6B49]"
-                    />
-                    {searchQuery && (
-                      <button
-                        type="button"
-                        onClick={() => setSearchQuery("")}
-                        aria-label="Xóa từ khóa tìm kiếm"
-                        className="min-h-[44px] min-w-[44px] absolute right-0 top-1/2 -translate-y-1/2 flex items-center justify-center text-[#8C8275] hover:text-[#1C1B19] cursor-pointer"
-                      >
-                        <X className="w-4 h-4" />
-                      </button>
-                    )}
+                  {/* Clean Search Box + Single Collapsible Filter Menu Button */}
+                  <div className="flex flex-wrap sm:flex-nowrap items-center gap-2.5 w-full md:w-auto">
+                    <div className="relative flex-1 sm:w-64 md:w-72">
+                      <Search className="w-4 h-4 text-[#8C8275] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                      <input
+                        type="search"
+                        value={searchQuery}
+                        onChange={(e) => setSearchQuery(e.target.value)}
+                        placeholder="Tìm khoảnh khắc..."
+                        aria-label="Tìm kiếm khoảnh khắc"
+                        className="w-full min-h-[44px] pl-10 pr-10 bg-white border border-[#E2DDD5] text-[16px] sm:text-[13px] text-[#1C1B19] placeholder:text-[#8C8275] focus:outline-none focus:border-[#8A6B49]"
+                      />
+                      {searchQuery && (
+                        <button
+                          type="button"
+                          onClick={() => setSearchQuery("")}
+                          aria-label="Xóa từ khóa tìm kiếm"
+                          className="min-h-[44px] min-w-[44px] absolute right-0 top-1/2 -translate-y-1/2 flex items-center justify-center text-[#8C8275] hover:text-[#1C1B19] cursor-pointer"
+                        >
+                          <X className="w-4 h-4" />
+                        </button>
+                      )}
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => setIsFilterDrawerOpen((v) => !v)}
+                      aria-expanded={isFilterDrawerOpen}
+                      className={`min-h-[44px] px-4 border text-[11px] font-medium tracking-[0.14em] uppercase inline-flex items-center gap-2 transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                        isFilterDrawerOpen || hasActiveFilters
+                          ? "bg-[#1C1B19] border-[#1C1B19] text-white"
+                          : "bg-white border-[#E2DDD5] text-[#1C1B19] hover:border-[#8A6B49]"
+                      }`}
+                    >
+                      <SlidersHorizontal className="w-3.5 h-3.5" />
+                      <span>Menu &amp; Lọc</span>
+                    </button>
                   </div>
                 </div>
 
-                {/* Mood Style Filter Buttons (horizontal swipeable rail on mobile) */}
-                <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 sm:gap-4">
-                  <div className="flex flex-nowrap sm:flex-wrap items-center gap-2 overflow-x-auto no-scrollbar pb-1 sm:pb-0 -mx-4 px-4 sm:mx-0 sm:px-0">
-                    {MOOD_FILTERS.map((mood) => {
-                      const active = selectedStyleFilter === mood;
-                      return (
-                        <button
-                          key={mood}
-                          type="button"
-                          onClick={() => setSelectedStyleFilter(mood)}
-                          className={`min-h-[44px] px-4 text-[11px] font-medium tracking-[0.14em] uppercase border transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-                            active
-                              ? "bg-[#1C1B19] border-[#1C1B19] text-white"
-                              : "bg-white border-[#E2DDD5] text-[#1C1B19] hover:border-[#8A6B49]"
-                          }`}
-                        >
-                          {mood}
-                        </button>
-                      );
-                    })}
-                  </div>
+                {/* Collapsible Architectural Filter & Menu Drawer (hidden by default for calm, airy feed) */}
+                {isFilterDrawerOpen && (
+                  <div className="bg-white border border-[#E2DDD5] p-4 sm:p-5 space-y-3">
+                    <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                      <div className="flex flex-nowrap sm:flex-wrap items-center gap-2 overflow-x-auto no-scrollbar pb-1 sm:pb-0">
+                        {(
+                          [
+                            { key: "all", label: "Tất cả", icon: null },
+                            {
+                              key: "time",
+                              label: "Buổi trong ngày",
+                              icon: <Clock className="w-3.5 h-3.5" />,
+                            },
+                            {
+                              key: "activity",
+                              label: "Hoạt động",
+                              icon: <Compass className="w-3.5 h-3.5" />,
+                            },
+                            {
+                              key: "location",
+                              label: "Địa điểm",
+                              icon: <MapPin className="w-3.5 h-3.5" />,
+                            },
+                            {
+                              key: "mood",
+                              label: "Sắc thái",
+                              icon: <Palette className="w-3.5 h-3.5" />,
+                            },
+                          ] as {
+                            key: MenuDimensionKey;
+                            label: string;
+                            icon: React.ReactNode;
+                          }[]
+                        ).map((dim) => {
+                          const isActive = activeMenuDimension === dim.key;
+                          return (
+                            <button
+                              key={dim.key}
+                              type="button"
+                              onClick={() => {
+                                setActiveMenuDimension(dim.key);
+                                if (dim.key === "all") {
+                                  setSelectedMenuItem(null);
+                                }
+                              }}
+                              className={`min-h-[40px] px-3.5 text-[11px] font-medium tracking-[0.14em] uppercase border transition-colors cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
+                                isActive
+                                  ? "bg-[#1C1B19] border-[#1C1B19] text-white"
+                                  : "bg-[#FAF9F6] border-[#E2DDD5] text-[#1C1B19] hover:border-[#8A6B49]"
+                              }`}
+                            >
+                              {dim.icon}
+                              <span>{dim.label}</span>
+                            </button>
+                          );
+                        })}
 
-                  {/* Quick Hashtag Selector (horizontal swipeable rail on mobile) */}
-                  {allHashtags.length > 0 && (
-                    <div className="flex flex-nowrap sm:flex-wrap items-center gap-x-3.5 gap-y-1 text-[12px] overflow-x-auto no-scrollbar pb-1 sm:pb-0 -mx-4 px-4 sm:mx-0 sm:px-0">
-                      <span className="text-[10px] tracking-[0.14em] uppercase text-[#8C8275] shrink-0">
-                        Thẻ:
-                      </span>
-                      {allHashtags.map((tag) => {
-                        const isTagActive =
-                          selectedHashtag.toLowerCase() === tag.toLowerCase();
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setActiveTab("menus");
+                            window.scrollTo({ top: 0, behavior: "smooth" });
+                          }}
+                          className="min-h-[40px] px-3 text-[11px] font-medium tracking-[0.14em] uppercase text-[#8A6B49] hover:text-[#1C1B19] transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                        >
+                          Thư viện Chuyên mục →
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Sub-menu Poetic Items for Selected Dimension */}
+                    {activeMenuDimension === "all" && (
+                      <div className="flex flex-nowrap sm:flex-wrap items-center gap-2 overflow-x-auto no-scrollbar pb-1 sm:pb-0">
+                        {MOOD_FILTERS.map((mood) => {
+                          const active =
+                            !selectedMenuItem && selectedStyleFilter === mood;
+                          return (
+                            <button
+                              key={mood}
+                              type="button"
+                              onClick={() => {
+                                setSelectedMenuItem(null);
+                                setSelectedStyleFilter(mood);
+                              }}
+                              className={`min-h-[38px] px-3.5 text-[11px] tracking-[0.12em] uppercase border transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                                active
+                                  ? "bg-[#8A6B49] border-[#8A6B49] text-white"
+                                  : "bg-[#FAF9F6] border-[#E2DDD5] text-[#1C1B19] hover:border-[#8A6B49]"
+                              }`}
+                            >
+                              {mood}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                  {activeMenuDimension === "time" && (
+                    <div className="flex flex-nowrap sm:flex-wrap items-center gap-2 overflow-x-auto no-scrollbar pb-1 sm:pb-0 -mx-4 px-4 sm:mx-0 sm:px-0">
+                      {TIME_OF_DAY_MENUS.map((item) => {
+                        const count = posts.filter(
+                          (p) => getEffectiveTimeOfDay(p) === item.key
+                        ).length;
+                        const active =
+                          selectedMenuItem?.dimension === "time" &&
+                          selectedMenuItem.key === item.key;
                         return (
                           <button
-                            key={tag}
+                            key={item.key}
                             type="button"
-                            onClick={() => handleJumpToHashtag(tag)}
-                            className={`min-h-[40px] py-1 transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-                              isTagActive
-                                ? "text-[#8A6B49] font-semibold underline underline-offset-4"
-                                : "text-[#8C8275] hover:text-[#1C1B19]"
+                            onClick={() =>
+                              setSelectedMenuItem(
+                                active
+                                  ? null
+                                  : {
+                                      dimension: "time",
+                                      key: item.key,
+                                      title: item.title,
+                                      subtitle: item.poeticSubtitle,
+                                      badgeText: `Thời khắc · ${item.timeRange}`,
+                                      predicate: (p) =>
+                                        getEffectiveTimeOfDay(p) === item.key,
+                                    }
+                              )
+                            }
+                            className={`min-h-[42px] px-4 text-[12px] border transition-colors cursor-pointer inline-flex items-center gap-2 whitespace-nowrap shrink-0 ${
+                              active
+                                ? "bg-[#8A6B49] border-[#8A6B49] text-white"
+                                : "bg-white border-[#E2DDD5] text-[#1C1B19] hover:border-[#8A6B49]"
                             }`}
                           >
-                            {tag}
+                            <span>{item.title}</span>
+                            <span
+                              className={`tabular-nums text-[11px] ${
+                                active ? "text-white/85" : "text-[#8C8275]"
+                              }`}
+                            >
+                              ({count})
+                            </span>
                           </button>
                         );
                       })}
                     </div>
                   )}
-                </div>
+
+                  {activeMenuDimension === "activity" && (
+                    <div className="flex flex-nowrap sm:flex-wrap items-center gap-2 overflow-x-auto no-scrollbar pb-1 sm:pb-0 -mx-4 px-4 sm:mx-0 sm:px-0">
+                      {ACTIVITY_MENUS.map((item) => {
+                        const count = posts.filter(
+                          (p) => p.context === item.key
+                        ).length;
+                        const active =
+                          selectedMenuItem?.dimension === "activity" &&
+                          selectedMenuItem.key === item.key;
+                        return (
+                          <button
+                            key={item.key}
+                            type="button"
+                            onClick={() =>
+                              setSelectedMenuItem(
+                                active
+                                  ? null
+                                  : {
+                                      dimension: "activity",
+                                      key: item.key,
+                                      title: item.title,
+                                      subtitle: item.poeticSubtitle,
+                                      badgeText: `Hoạt động · ${item.key}`,
+                                      predicate: (p) => p.context === item.key,
+                                    }
+                              )
+                            }
+                            className={`min-h-[42px] px-4 text-[12px] border transition-colors cursor-pointer inline-flex items-center gap-2 whitespace-nowrap shrink-0 ${
+                              active
+                                ? "bg-[#8A6B49] border-[#8A6B49] text-white"
+                                : "bg-white border-[#E2DDD5] text-[#1C1B19] hover:border-[#8A6B49]"
+                            }`}
+                          >
+                            <span>{item.title}</span>
+                            <span
+                              className={`tabular-nums text-[11px] ${
+                                active ? "text-white/85" : "text-[#8C8275]"
+                              }`}
+                            >
+                              ({count})
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  {activeMenuDimension === "location" && (
+                    <div className="flex flex-nowrap sm:flex-wrap items-center gap-2 overflow-x-auto no-scrollbar pb-1 sm:pb-0 -mx-4 px-4 sm:mx-0 sm:px-0">
+                      {locationMenus.map((item) => {
+                        const count = posts.filter(item.matcher).length;
+                        const active =
+                          selectedMenuItem?.dimension === "location" &&
+                          selectedMenuItem.key === item.key;
+                        return (
+                          <button
+                            key={item.key}
+                            type="button"
+                            onClick={() =>
+                              setSelectedMenuItem(
+                                active
+                                  ? null
+                                  : {
+                                      dimension: "location",
+                                      key: item.key,
+                                      title: item.title,
+                                      subtitle: item.poeticSubtitle,
+                                      badgeText:
+                                        item.kind === "space"
+                                          ? "Không gian"
+                                          : "Địa điểm ghi dấu",
+                                      predicate: item.matcher,
+                                    }
+                              )
+                            }
+                            className={`min-h-[42px] px-4 text-[12px] border transition-colors cursor-pointer inline-flex items-center gap-2 whitespace-nowrap shrink-0 ${
+                              active
+                                ? "bg-[#8A6B49] border-[#8A6B49] text-white"
+                                : "bg-white border-[#E2DDD5] text-[#1C1B19] hover:border-[#8A6B49]"
+                            }`}
+                          >
+                            <span>{item.title}</span>
+                            <span
+                              className={`tabular-nums text-[11px] ${
+                                active ? "text-white/85" : "text-[#8C8275]"
+                              }`}
+                            >
+                              ({count})
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  {activeMenuDimension === "mood" && (
+                    <div className="flex flex-nowrap sm:flex-wrap items-center gap-2 overflow-x-auto no-scrollbar pb-1 sm:pb-0 -mx-4 px-4 sm:mx-0 sm:px-0">
+                      {MOOD_MENUS.map((item) => {
+                        const matcher = (p: MomentPost) =>
+                          item.kind === "style"
+                            ? p.style === (item.value as CaptionStyle)
+                            : p.visualAnalysis.tone === item.value;
+                        const count = posts.filter(matcher).length;
+                        const active =
+                          selectedMenuItem?.dimension === "mood" &&
+                          selectedMenuItem.key === item.key;
+                        return (
+                          <button
+                            key={item.key}
+                            type="button"
+                            onClick={() =>
+                              setSelectedMenuItem(
+                                active
+                                  ? null
+                                  : {
+                                      dimension: "mood",
+                                      key: item.key,
+                                      title: item.title,
+                                      subtitle: item.poeticSubtitle,
+                                      badgeText:
+                                        item.kind === "style"
+                                          ? `Phong cách · ${item.value}`
+                                          : `Ánh sáng · ${item.value}`,
+                                      predicate: matcher,
+                                    }
+                              )
+                            }
+                            className={`min-h-[42px] px-4 text-[12px] border transition-colors cursor-pointer inline-flex items-center gap-2 whitespace-nowrap shrink-0 ${
+                              active
+                                ? "bg-[#8A6B49] border-[#8A6B49] text-white"
+                                : "bg-white border-[#E2DDD5] text-[#1C1B19] hover:border-[#8A6B49]"
+                            }`}
+                          >
+                            <span>{item.title}</span>
+                            <span
+                              className={`tabular-nums text-[11px] ${
+                                active ? "text-white/85" : "text-[#8C8275]"
+                              }`}
+                            >
+                              ({count})
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                  </div>
+                )}
+
+                {/* Curated Active Menu Editorial Banner */}
+                {selectedMenuItem && (
+                  <div className="bg-white border border-[#E2DDD5] p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                    <div className="space-y-1">
+                      <p className="text-[10px] tracking-[0.18em] uppercase text-[#8A6B49]">
+                        {selectedMenuItem.badgeText}
+                      </p>
+                      <h3 className="font-serif text-[26px] sm:text-[30px] text-[#1C1B19] font-normal leading-tight">
+                        {selectedMenuItem.title}
+                      </h3>
+                      <p className="text-[13px] text-[#8C8275]">
+                        {selectedMenuItem.subtitle}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setActiveTab("menus");
+                          window.scrollTo({ top: 0, behavior: "smooth" });
+                        }}
+                        className="min-h-[40px] px-4 border border-[#E2DDD5] hover:border-[#8A6B49] text-[11px] tracking-[0.14em] uppercase text-[#1C1B19] transition-colors cursor-pointer whitespace-nowrap"
+                      >
+                        Đổi menu
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setSelectedMenuItem(null)}
+                        className="min-h-[40px] px-4 bg-[#1C1B19] hover:bg-[#8A6B49] text-white text-[11px] tracking-[0.14em] uppercase transition-colors cursor-pointer whitespace-nowrap"
+                      >
+                        Xem tất cả
+                      </button>
+                    </div>
+                  </div>
+                )}
 
                 {/* Active filter summary */}
                 {hasActiveFilters && (
@@ -647,15 +958,10 @@ export default function App() {
                         {filteredPosts.length}
                       </strong>{" "}
                       khoảnh khắc phù hợp
-                      {selectedHashtag ? ` với ${selectedHashtag}` : ""}
                     </span>
                     <button
                       type="button"
-                      onClick={() => {
-                        setSearchQuery("");
-                        setSelectedStyleFilter("Tất cả");
-                        setSelectedHashtag("");
-                      }}
+                      onClick={resetAllFilters}
                       className="min-h-[36px] text-[#8A6B49] hover:text-[#1C1B19] uppercase tracking-[0.12em] text-[11px] font-medium cursor-pointer"
                     >
                       Xóa tất cả bộ lọc
@@ -681,17 +987,13 @@ export default function App() {
                     Chưa tìm thấy khoảnh khắc nào phù hợp
                   </p>
                   <p className="text-[14px] text-[#8C8275] max-w-md mx-auto">
-                    Hãy thử thay đổi từ khóa tìm kiếm hoặc đặt lại bộ lọc tâm trạng.
+                    Hãy thử thay đổi menu khoảnh khắc hoặc đặt lại bộ lọc hiện tại.
                   </p>
                   <div className="pt-2 flex flex-wrap justify-center gap-3">
                     {hasActiveFilters && (
                       <button
                         type="button"
-                        onClick={() => {
-                          setSearchQuery("");
-                          setSelectedStyleFilter("Tất cả");
-                          setSelectedHashtag("");
-                        }}
+                        onClick={resetAllFilters}
                         className="min-h-[44px] px-6 border border-[#E2DDD5] hover:border-[#1C1B19] text-[11px] tracking-[0.16em] uppercase cursor-pointer"
                       >
                         Hiển thị tất cả
@@ -739,7 +1041,6 @@ export default function App() {
                         setLightboxInitialPhotoIndex(photoIdx);
                         setLightboxPost(target);
                       }}
-                      onSelectHashtag={handleJumpToHashtag}
                       onCopySuccess={showToast}
                     />
                   ))}
@@ -747,6 +1048,20 @@ export default function App() {
               )}
             </section>
           </>
+        )}
+
+        {activeTab === "menus" && (
+          <MenusView
+            posts={posts}
+            onSelectMenu={handleSelectMomentMenu}
+            onViewAllFeed={() => {
+              resetAllFilters();
+              setActiveTab("feed");
+              window.setTimeout(() => {
+                feedSectionRef.current?.scrollIntoView({ behavior: "smooth" });
+              }, 80);
+            }}
+          />
         )}
 
         {activeTab === "gallery" && (
@@ -821,7 +1136,6 @@ export default function App() {
                       setLightboxInitialPhotoIndex(photoIdx);
                       setLightboxPost(target);
                     }}
-                    onSelectHashtag={handleJumpToHashtag}
                     onCopySuccess={showToast}
                   />
                 ))}
@@ -837,7 +1151,6 @@ export default function App() {
             isAdmin={isAdmin}
             isEditMode={isEditMode}
             onOpenSiteEditor={openSiteEditor}
-            onFilterByHashtag={handleJumpToHashtag}
             onFilterByStyle={handleJumpToStyle}
           />
         )}
@@ -942,7 +1255,6 @@ export default function App() {
         onPublished={() => {
           setActiveTab("feed");
           setSelectedStyleFilter("Tất cả");
-          setSelectedHashtag("");
           setSearchQuery("");
           showToast("Đã lưu khoảnh khắc lên Firebase và đồng bộ đa thiết bị.");
           window.setTimeout(() => {
@@ -954,6 +1266,7 @@ export default function App() {
       <EditPostModal
         post={postToEdit}
         firebaseUid={isFirebaseAdmin && firebaseUser ? firebaseUser.uid : null}
+        getAuthToken={getAuthToken}
         onClose={() => setPostToEdit(null)}
         onSave={handleEditSave}
       />

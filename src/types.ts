@@ -11,9 +11,20 @@ export type ContextCategory =
 
 export type DetectedContext = Exclude<ContextCategory, "Tự động">;
 
-export type TabKey = "feed" | "gallery" | "stats";
+export type TimeOfDayKey = "ban-mai" | "giua-trua" | "hoang-hon" | "dem-tinh";
+
+export type TimeQuickFilterKey = "all" | "today" | "week" | "month";
+
+export type MenuDimensionKey = "all" | "time" | "activity" | "location" | "mood";
+
+export type TabKey = "feed" | "menus" | "gallery" | "stats";
 
 export type SiteEditorTab = "brand" | "hero" | "sections" | "footer";
+
+export interface GeoCoordinates {
+  lat: number;
+  lng: number;
+}
 
 export interface SiteContent {
   brandName: string;
@@ -60,9 +71,12 @@ export interface MomentPost {
   hashtags: string[];
   style: CaptionStyle;
   context: DetectedContext;
-  createdAt: string; // ISO date string
+  timeOfDay?: TimeOfDayKey;
+  capturedAt?: string; // Optional user-picked ISO date-time for the moment
+  createdAt: string; // Server timestamp ISO date string
   updatedAt?: string;
   locationLabel?: string;
+  coordinates?: GeoCoordinates;
   likes: number;
   isLiked: boolean;
   isSaved: boolean;

@@ -9,11 +9,24 @@ import {
   Pencil,
   Send,
   Loader2,
+  Volume2,
+  Square,
+  Sparkles,
+  Music2,
+  Camera,
+  MapPin,
 } from "lucide-react";
 import { CommentItem, MomentPost } from "../types";
 import { getPostImages } from "../data/samplePosts";
+import { getEffectiveTimeOfDay, getTimeOfDayMeta } from "../utils/momentMenus";
+import { formatCoordinates, getDisplayDate } from "../utils/locationAndTime";
 import { formatVietnameseDate } from "../utils/storage";
 import { fetchCommentsForMoment } from "../services/momentService";
+import {
+  AiInsightResult,
+  requestAiInsight,
+  requestAiSpeech,
+} from "../services/aiService";
 import { InteractivePhoto } from "./InteractivePhoto";
 import { VisualAnalysisStrip } from "./VisualAnalysisStrip";
 
@@ -35,7 +48,6 @@ interface PostCardProps {
   onRequestEdit: (post: MomentPost) => void;
   onRequestDelete: (post: MomentPost) => void;
   onOpenLightbox: (post: MomentPost, initialPhotoIndex?: number) => void;
-  onSelectHashtag: (tag: string) => void;
   onCopySuccess: (message: string) => void;
 }
 
@@ -53,7 +65,6 @@ export const PostCard: React.FC<PostCardProps> = ({
   onRequestEdit,
   onRequestDelete,
   onOpenLightbox,
-  onSelectHashtag,
   onCopySuccess,
 }) => {
   const cardRef = useRef<HTMLElement>(null);
@@ -69,6 +80,17 @@ export const PostCard: React.FC<PostCardProps> = ({
   const [copied, setCopied] = useState(false);
   const [likeAnimating, setLikeAnimating] = useState(false);
   const [saveAnimating, setSaveAnimating] = useState(false);
+
+  // AI Speech (Gemini TTS) & Deep Insight states
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const [cachedAudioUrl, setCachedAudioUrl] = useState<string>("");
+  const [isLoadingSpeech, setIsLoadingSpeech] = useState(false);
+  const [isPlayingSpeech, setIsPlayingSpeech] = useState(false);
+
+  const [showAiInsight, setShowAiInsight] = useState(false);
+  const [aiInsight, setAiInsight] = useState<AiInsightResult | null>(null);
+  const [isLoadingInsight, setIsLoadingInsight] = useState(false);
+  const [insightError, setInsightError] = useState("");
 
   useEffect(() => {
     const el = cardRef.current;
@@ -96,6 +118,15 @@ export const PostCard: React.FC<PostCardProps> = ({
 
     observer.observe(el);
     return () => observer.disconnect();
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (audioRef.current) {
+        audioRef.current.pause();
+        audioRef.current = null;
+      }
+    };
   }, []);
 
   const displayedComments = cloudComments ?? post.comments;
@@ -170,7 +201,77 @@ export const PostCard: React.FC<PostCardProps> = ({
     );
   };
 
+  const handleToggleSpeech = async () => {
+    if (isPlayingSpeech && audioRef.current) {
+      audioRef.current.pause();
+      audioRef.current.currentTime = 0;
+      setIsPlayingSpeech(false);
+      return;
+    }
+
+    if (isLoadingSpeech) return;
+
+    const playDataUrl = async (url: string) => {
+      if (audioRef.current) {
+        audioRef.current.pause();
+      }
+      const audio = new Audio(url);
+      audioRef.current = audio;
+      audio.onended = () => setIsPlayingSpeech(false);
+      audio.onerror = () => {
+        setIsPlayingSpeech(false);
+        onCopySuccess("Không thể phát tệp âm thanh trên trình duyệt này.");
+      };
+      setIsPlayingSpeech(true);
+      await audio.play();
+    };
+
+    if (cachedAudioUrl) {
+      await playDataUrl(cachedAudioUrl);
+      return;
+    }
+
+    setIsLoadingSpeech(true);
+    try {
+      const audioUrl = await requestAiSpeech({
+        text: post.caption,
+        voice: "Kore",
+      });
+      setCachedAudioUrl(audioUrl);
+      await playDataUrl(audioUrl);
+    } catch (err: unknown) {
+      onCopySuccess(
+        err instanceof Error
+          ? err.message
+          : "Không thể tạo giọng đọc Gemini TTS lúc này."
+      );
+    } finally {
+      setIsLoadingSpeech(false);
+    }
+  };
+
+  const handleToggleAiInsight = async () => {
+    const nextOpen = !showAiInsight;
+    setShowAiInsight(nextOpen);
+    if (nextOpen && !aiInsight && !isLoadingInsight) {
+      setIsLoadingInsight(true);
+      setInsightError("");
+      try {
+        const res = await requestAiInsight(post);
+        setAiInsight(res);
+      } catch (err: unknown) {
+        setInsightError(
+          err instanceof Error ? err.message : "Không thể tải góc nhìn AI."
+        );
+      } finally {
+        setIsLoadingInsight(false);
+      }
+    }
+  };
+
   const postImages = getPostImages(post);
+  const timeMeta = getTimeOfDayMeta(getEffectiveTimeOfDay(post));
+  const displayIso = getDisplayDate(post);
 
   return (
     <article
@@ -191,6 +292,8 @@ export const PostCard: React.FC<PostCardProps> = ({
             <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
               <span className="text-[#1C1B19] font-medium">{post.context}</span>
               <span aria-hidden="true">·</span>
+              <span>{timeMeta.shortLabel}</span>
+              <span aria-hidden="true">·</span>
               <span>{post.style}</span>
               {post.locationLabel && (
                 <>
@@ -200,9 +303,24 @@ export const PostCard: React.FC<PostCardProps> = ({
                   </span>
                 </>
               )}
+              {post.coordinates && (
+                <a
+                  href={`https://www.google.com/maps/search/?api=1&query=${post.coordinates.lat},${post.coordinates.lng}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  title={formatCoordinates(post.coordinates)}
+                  aria-label={`Xem tọa độ ${formatCoordinates(post.coordinates)}`}
+                  className="inline-flex items-center gap-1 text-[#8A6B49] hover:text-[#1C1B19] transition-colors"
+                >
+                  <MapPin className="w-3 h-3" />
+                  <span className="tabular-nums text-[11px]">
+                    {post.coordinates.lat.toFixed(2)}°, {post.coordinates.lng.toFixed(2)}°
+                  </span>
+                </a>
+              )}
             </div>
-            <time dateTime={post.createdAt} className="tabular-nums text-[11px]">
-              {formatVietnameseDate(post.createdAt)}
+            <time dateTime={displayIso} className="tabular-nums text-[11px]">
+              {formatVietnameseDate(displayIso)}
             </time>
           </div>
         )}
@@ -233,6 +351,8 @@ export const PostCard: React.FC<PostCardProps> = ({
               <span aria-hidden="true">·</span>
               <span className="text-[#1C1B19] font-medium">{post.context}</span>
               <span aria-hidden="true">·</span>
+              <span>{timeMeta.shortLabel}</span>
+              <span aria-hidden="true">·</span>
               <span>{post.style}</span>
               {post.locationLabel && (
                 <>
@@ -242,9 +362,24 @@ export const PostCard: React.FC<PostCardProps> = ({
                   </span>
                 </>
               )}
+              {post.coordinates && (
+                <a
+                  href={`https://www.google.com/maps/search/?api=1&query=${post.coordinates.lat},${post.coordinates.lng}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  title={formatCoordinates(post.coordinates)}
+                  aria-label={`Xem tọa độ ${formatCoordinates(post.coordinates)}`}
+                  className="inline-flex items-center gap-1 text-[#8A6B49] hover:text-[#1C1B19] transition-colors"
+                >
+                  <MapPin className="w-3 h-3" />
+                  <span className="tabular-nums text-[11px]">
+                    {post.coordinates.lat.toFixed(2)}°, {post.coordinates.lng.toFixed(2)}°
+                  </span>
+                </a>
+              )}
             </div>
-            <time dateTime={post.createdAt} className="tabular-nums text-[11px]">
-              {formatVietnameseDate(post.createdAt)}
+            <time dateTime={displayIso} className="tabular-nums text-[11px]">
+              {formatVietnameseDate(displayIso)}
             </time>
           </div>
         )}
@@ -255,8 +390,8 @@ export const PostCard: React.FC<PostCardProps> = ({
           onColorCopied={(hex) => onCopySuccess(`Đã sao chép mã màu ${hex}.`)}
         />
 
-        {/* Caption & Hashtags */}
-        <div className="px-5 sm:px-7 py-6 flex-1 flex flex-col justify-between gap-4">
+        {/* Caption */}
+        <div className="px-5 sm:px-7 py-6 flex-1 flex flex-col justify-center">
           <p
             className={`font-serif leading-[1.42] text-[#1C1B19] font-normal ${
               featured ? "text-[25px] sm:text-[30px]" : "text-[23px] sm:text-[26px]"
@@ -264,21 +399,6 @@ export const PostCard: React.FC<PostCardProps> = ({
           >
             “{post.caption}”
           </p>
-
-          {post.hashtags.length > 0 && (
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 pt-1">
-              {post.hashtags.map((tag) => (
-                <button
-                  key={tag}
-                  type="button"
-                  onClick={() => onSelectHashtag(tag)}
-                  className="min-h-[36px] py-1 text-[12px] tracking-[0.04em] text-[#8C8275] hover:text-[#8A6B49] transition-colors cursor-pointer"
-                >
-                  {tag}
-                </button>
-              ))}
-            </div>
-          )}
         </div>
 
         {/* Action Bar (>= 44px touch targets) */}
@@ -351,9 +471,47 @@ export const PostCard: React.FC<PostCardProps> = ({
           <div className="flex items-center gap-1">
             <button
               type="button"
+              onClick={handleToggleSpeech}
+              disabled={isLoadingSpeech}
+              aria-label={isPlayingSpeech ? "Dừng nghe đọc AI" : "Nghe đọc lời bình bằng giọng AI"}
+              className={`min-h-[44px] px-2.5 inline-flex items-center gap-1.5 text-[11px] tracking-[0.12em] uppercase transition-colors cursor-pointer ${
+                isPlayingSpeech
+                  ? "text-[#8A6B49] font-medium"
+                  : "text-[#8C8275] hover:text-[#1C1B19]"
+              }`}
+            >
+              {isLoadingSpeech ? (
+                <Loader2 className="w-4 h-4 animate-spin text-[#8A6B49]" />
+              ) : isPlayingSpeech ? (
+                <Square className="w-3.5 h-3.5 fill-[#8A6B49] text-[#8A6B49]" />
+              ) : (
+                <Volume2 className="w-4 h-4" />
+              )}
+              <span className="hidden sm:inline">
+                {isLoadingSpeech ? "Đang tạo..." : isPlayingSpeech ? "Dừng" : "Nghe"}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleToggleAiInsight}
+              aria-expanded={showAiInsight}
+              aria-label="Mở Góc nhìn AI"
+              className={`min-h-[44px] px-2.5 inline-flex items-center gap-1.5 text-[11px] tracking-[0.12em] uppercase transition-colors cursor-pointer ${
+                showAiInsight
+                  ? "text-[#8A6B49] font-medium"
+                  : "text-[#8C8275] hover:text-[#8A6B49]"
+              }`}
+            >
+              <Sparkles className="w-4 h-4" />
+              <span className="hidden sm:inline">Góc nhìn AI</span>
+            </button>
+
+            <button
+              type="button"
               onClick={handleCopy}
               aria-label="Sao chép caption và hashtag"
-              className="min-h-[44px] px-3 inline-flex items-center gap-1.5 text-[11px] tracking-[0.12em] uppercase text-[#8C8275] hover:text-[#1C1B19] transition-colors cursor-pointer"
+              className="min-h-[44px] px-2.5 inline-flex items-center gap-1.5 text-[11px] tracking-[0.12em] uppercase text-[#8C8275] hover:text-[#1C1B19] transition-colors cursor-pointer"
             >
               {copied ? (
                 <Check className="w-4 h-4 text-[#8A6B49]" />
@@ -361,7 +519,7 @@ export const PostCard: React.FC<PostCardProps> = ({
                 <Copy className="w-4 h-4" />
               )}
               <span className="hidden sm:inline">
-                {copied ? "Đã chép" : "Sao chép"}
+                {copied ? "Đã chép" : "Chép"}
               </span>
             </button>
 
@@ -389,6 +547,67 @@ export const PostCard: React.FC<PostCardProps> = ({
             )}
           </div>
         </div>
+
+        {/* Expandable Gemini AI Deep Insight Drawer */}
+        {showAiInsight && (
+          <div className="px-5 sm:px-7 py-5 border-t border-[#E2DDD5] bg-[#FAF9F6] space-y-3">
+            <div className="flex items-center justify-between">
+              <p className="text-[11px] tracking-[0.16em] uppercase text-[#8A6B49] inline-flex items-center gap-1.5">
+                <Sparkles className="w-3.5 h-3.5" />
+                <span>Góc nhìn Giám tuyển · Gemini AI</span>
+              </p>
+              <button
+                type="button"
+                onClick={() => setShowAiInsight(false)}
+                className="text-[11px] tracking-[0.12em] uppercase text-[#8C8275] hover:text-[#1C1B19] cursor-pointer"
+              >
+                Thu gọn
+              </button>
+            </div>
+
+            {isLoadingInsight && (
+              <div className="py-3 flex items-center gap-2 text-[13px] text-[#8C8275]">
+                <Loader2 className="w-4 h-4 animate-spin text-[#8A6B49]" />
+                <span>Gemini đang đọc sâu câu chuyện bức ảnh...</span>
+              </div>
+            )}
+
+            {insightError && !isLoadingInsight && (
+              <p className="text-[13px] text-[#8B2E2E]">{insightError}</p>
+            )}
+
+            {aiInsight && !isLoadingInsight && (
+              <div className="space-y-2.5 text-[13px] text-[#1C1B19]/90 leading-relaxed">
+                <p className="font-serif text-[18px] text-[#1C1B19] leading-snug bg-white border border-[#E2DDD5] p-3.5">
+                  {aiInsight.story}
+                </p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div className="bg-white border border-[#E2DDD5] p-3 space-y-1">
+                    <span className="text-[10px] tracking-[0.14em] uppercase text-[#8C8275] block">
+                      Ghi chú nhiếp ảnh
+                    </span>
+                    <p className="text-[12px] text-[#1C1B19]">
+                      {aiInsight.photographyNote}
+                    </p>
+                  </div>
+                  <div className="bg-white border border-[#E2DDD5] p-3 space-y-1">
+                    <span className="text-[10px] tracking-[0.14em] uppercase text-[#8C8275] inline-flex items-center gap-1">
+                      <Music2 className="w-3 h-3 text-[#8A6B49]" />
+                      <span>Âm thanh đồng điệu</span>
+                    </span>
+                    <p className="text-[12px] text-[#1C1B19]">
+                      {aiInsight.soundtrack}
+                    </p>
+                  </div>
+                </div>
+                <p className="text-[12px] text-[#8C8275] inline-flex items-start gap-1.5 pt-1">
+                  <Camera className="w-3.5 h-3.5 text-[#8A6B49] shrink-0 mt-0.5" />
+                  <span>Gợi ý khung tiếp nối: {aiInsight.promptSuggestion}</span>
+                </p>
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Expandable Comments / Author Notes Section */}
         {showComments && (

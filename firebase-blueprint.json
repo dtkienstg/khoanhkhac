@@ -51,10 +51,25 @@
           "description": "Scene context category.",
           "enum": ["Cà phê", "Hoàng hôn", "Ẩm thực", "Công việc", "Dạo phố", "Đời thường"]
         },
+        "timeOfDay": {
+          "type": "string",
+          "description": "Optional explicit time-of-day chapter.",
+          "enum": ["ban-mai", "giua-trua", "hoang-hon", "dem-tinh"]
+        },
+        "capturedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Optional user-picked ISO timestamp when the moment occurred.",
+          "maxLength": 40
+        },
         "locationLabel": {
           "type": "string",
           "description": "Optional human-readable location label.",
           "maxLength": 120
+        },
+        "coordinates": {
+          "type": "object",
+          "description": "Optional geographic coordinates { lat, lng } captured via GPS or manual input."
         },
         "likes": {
           "type": "integer",

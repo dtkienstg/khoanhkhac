@@ -9,10 +9,14 @@ import {
   Star,
 } from "lucide-react";
 import { getPostImages } from "../data/samplePosts";
+import { getEffectiveTimeOfDay } from "../utils/momentMenus";
+import { getDisplayDate } from "../utils/locationAndTime";
 import {
   CaptionStyle,
   DetectedContext,
+  GeoCoordinates,
   MomentPost,
+  TimeOfDayKey,
   VisualAnalysis,
 } from "../types";
 import {
@@ -20,10 +24,13 @@ import {
   compressImageToJpeg,
 } from "../utils/imageProcessor";
 import { resolveMomentMediaForSave } from "../services/momentService";
+import { LocationAndTimeFields } from "./LocationAndTimeFields";
+import { AiRewriteBar } from "./AiRewriteBar";
 
 interface EditPostModalProps {
   post: MomentPost | null;
   firebaseUid: string | null;
+  getAuthToken: () => Promise<string | null>;
   onClose: () => void;
   onSave: (
     postId: string,
@@ -36,7 +43,10 @@ interface EditPostModalProps {
       hashtags: string[];
       style: CaptionStyle;
       context: DetectedContext;
+      timeOfDay?: TimeOfDayKey;
+      capturedAt?: string;
       locationLabel?: string;
+      coordinates?: GeoCoordinates | null;
       likes?: number;
       visualAnalysis?: VisualAnalysis;
     }
@@ -63,6 +73,7 @@ const CONTEXTS: DetectedContext[] = [
 export const EditPostModal: React.FC<EditPostModalProps> = ({
   post,
   firebaseUid,
+  getAuthToken,
   onClose,
   onSave,
 }) => {
@@ -71,7 +82,12 @@ export const EditPostModal: React.FC<EditPostModalProps> = ({
   const [hashtagsText, setHashtagsText] = useState("");
   const [style, setStyle] = useState<CaptionStyle>("Thơ mộng");
   const [context, setContext] = useState<DetectedContext>("Đời thường");
+  const [timeOfDay, setTimeOfDay] = useState<"auto" | TimeOfDayKey>("ban-mai");
+  const [capturedAtIso, setCapturedAtIso] = useState<string>("");
   const [locationLabel, setLocationLabel] = useState("");
+  const [coordinates, setCoordinates] = useState<GeoCoordinates | undefined>(
+    undefined
+  );
   const [likesCount, setLikesCount] = useState<number>(0);
 
   const [mediaItems, setMediaItems] = useState<EditableMediaItem[]>([]);
@@ -86,7 +102,10 @@ export const EditPostModal: React.FC<EditPostModalProps> = ({
     setHashtagsText(post.hashtags.join(" "));
     setStyle(post.style);
     setContext(post.context);
+    setTimeOfDay(getEffectiveTimeOfDay(post));
+    setCapturedAtIso(getDisplayDate(post));
     setLocationLabel(post.locationLabel ?? "");
+    setCoordinates(post.coordinates);
     setLikesCount(post.likes);
 
     const imgs = getPostImages(post);
@@ -228,7 +247,10 @@ export const EditPostModal: React.FC<EditPostModalProps> = ({
         hashtags: parsedTags,
         style,
         context,
+        timeOfDay: timeOfDay === "auto" ? undefined : timeOfDay,
+        capturedAt: capturedAtIso || undefined,
         locationLabel: locationLabel.trim() || undefined,
+        coordinates: coordinates ?? null,
         likes: Math.max(0, Math.floor(likesCount)),
         visualAnalysis: nextVisuals,
       });
@@ -354,20 +376,43 @@ export const EditPostModal: React.FC<EditPostModalProps> = ({
             </div>
           </div>
 
-          <div>
-            <label
-              htmlFor="edit-caption"
-              className="block text-[10px] tracking-[0.16em] uppercase text-[#8C8275] mb-1.5"
-            >
-              Lời bình (Caption)
-            </label>
-            <textarea
-              id="edit-caption"
-              rows={3}
-              required
-              value={caption}
-              onChange={(e) => setCaption(e.target.value)}
-              className="w-full p-3.5 border border-[#E2DDD5] bg-[#FAF9F6] font-serif text-[20px] leading-relaxed text-[#1C1B19] focus:outline-none focus:border-[#8A6B49]"
+          <div className="space-y-3">
+            <div>
+              <label
+                htmlFor="edit-caption"
+                className="block text-[10px] tracking-[0.16em] uppercase text-[#8C8275] mb-1.5"
+              >
+                Lời bình (Caption)
+              </label>
+              <textarea
+                id="edit-caption"
+                rows={3}
+                required
+                value={caption}
+                onChange={(e) => setCaption(e.target.value)}
+                className="w-full p-3.5 border border-[#E2DDD5] bg-[#FAF9F6] font-serif text-[20px] leading-relaxed text-[#1C1B19] focus:outline-none focus:border-[#8A6B49]"
+              />
+            </div>
+
+            <AiRewriteBar
+              caption={caption}
+              context={context}
+              locationLabel={locationLabel}
+              getAuthToken={getAuthToken}
+              onApplyRewrite={(nextCap, extraTags) => {
+                setCaption(nextCap);
+                if (extraTags.length > 0) {
+                  const existing = hashtagsText
+                    .split(/[\s,]+/)
+                    .map((t) => t.trim())
+                    .filter(Boolean);
+                  const merged = Array.from(
+                    new Set([...existing, ...extraTags])
+                  ).slice(0, 10);
+                  setHashtagsText(merged.join(" "));
+                }
+              }}
+              onError={(msg) => setErrorMsg(msg)}
             />
           </div>
 
@@ -395,7 +440,7 @@ export const EditPostModal: React.FC<EditPostModalProps> = ({
 
           <div>
             <span className="block text-[10px] tracking-[0.16em] uppercase text-[#8C8275] mb-2">
-              Ngữ cảnh
+              Ngữ cảnh / Hoạt động
             </span>
             <div className="flex flex-nowrap sm:flex-wrap gap-2 overflow-x-auto no-scrollbar pb-1 sm:pb-0">
               {CONTEXTS.map((c) => (
@@ -450,22 +495,18 @@ export const EditPostModal: React.FC<EditPostModalProps> = ({
             </div>
           </div>
 
-          <div>
-            <label
-              htmlFor="edit-location"
-              className="block text-[10px] tracking-[0.16em] uppercase text-[#8C8275] mb-1.5"
-            >
-              Địa điểm
-            </label>
-            <input
-              id="edit-location"
-              type="text"
-              value={locationLabel}
-              onChange={(e) => setLocationLabel(e.target.value)}
-              placeholder="Ví dụ: Quận 1, Sài Gòn"
-              className="w-full min-h-[44px] px-3.5 border border-[#E2DDD5] bg-[#FAF9F6] text-[16px] sm:text-[13px] text-[#1C1B19] focus:outline-none focus:border-[#8A6B49]"
-            />
-          </div>
+          {/* Quick Time Presets + GPS/Manual Coordinates */}
+          <LocationAndTimeFields
+            capturedAtIso={capturedAtIso}
+            onChangeCapturedAtIso={setCapturedAtIso}
+            timeOfDay={timeOfDay}
+            onChangeTimeOfDay={setTimeOfDay}
+            allowAutoTimeOfDay={false}
+            locationLabel={locationLabel}
+            onChangeLocationLabel={setLocationLabel}
+            coordinates={coordinates}
+            onChangeCoordinates={setCoordinates}
+          />
 
           {errorMsg && (
             <div className="border border-[#8B2E2E]/40 bg-[#FAF9F6] p-3 flex items-start gap-2 text-[12px] text-[#8B2E2E]">

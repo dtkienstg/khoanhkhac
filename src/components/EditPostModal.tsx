@@ -142,7 +142,7 @@ export const EditPostModal: React.FC<EditPostModalProps> = ({
       if (replacementDataUrl) {
         if (!firebaseUid) {
           throw new Error(
-            "Cần kết nối Firebase Cloud trong phần Đăng nhập để tải ảnh mới lên Storage."
+            "Vui lòng xác thực tài khoản quản trị Firebase trong mục Đăng nhập để tải ảnh mới."
           );
         }
         const uploaded = await uploadMomentImageToStorage(

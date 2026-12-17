@@ -1,16 +1,33 @@
-import React from "react";
-import { Sun, Thermometer } from "lucide-react";
+import React, { useState } from "react";
+import { Sun, Thermometer, Check } from "lucide-react";
 import { VisualAnalysis } from "../types";
 
 interface VisualAnalysisStripProps {
   analysis: VisualAnalysis;
   compact?: boolean;
+  onColorCopied?: (hex: string) => void;
 }
 
 export const VisualAnalysisStrip: React.FC<VisualAnalysisStripProps> = ({
   analysis,
   compact = false,
+  onColorCopied,
 }) => {
+  const [copiedHex, setCopiedHex] = useState<string>("");
+
+  const handleCopyColor = async (hex: string) => {
+    try {
+      await navigator.clipboard.writeText(hex);
+      setCopiedHex(hex);
+      onColorCopied?.(hex);
+      window.setTimeout(() => {
+        setCopiedHex((prev) => (prev === hex ? "" : prev));
+      }, 1600);
+    } catch {
+      // Ignore clipboard failure
+    }
+  };
+
   return (
     <div
       className={`border-t border-[#E2DDD5] bg-[#FAF9F6] ${
@@ -39,26 +56,37 @@ export const VisualAnalysisStrip: React.FC<VisualAnalysisStripProps> = ({
           </div>
         </div>
 
-        {/* 3 Dominant Colors */}
+        {/* 3 Interactive Dominant Colors */}
         <div className="flex items-center gap-2.5">
           <span className="text-[10px] tracking-[0.14em] uppercase text-[#8C8275]">
             3 màu chủ đạo
           </span>
-          <div className="flex items-center gap-2">
-            {analysis.dominantColors.map((hex, index) => (
-              <div key={`${hex}-${index}`} className="inline-flex items-center gap-1.5">
-                <span
-                  className="w-4 h-4 border border-[#E2DDD5] inline-block shrink-0"
-                  style={{ backgroundColor: hex }}
-                  title={hex}
-                />
-                {!compact && (
-                  <span className="text-[11px] font-mono tabular-nums text-[#8C8275]">
-                    {hex}
+          <div className="flex items-center gap-1.5">
+            {analysis.dominantColors.map((hex, index) => {
+              const isCopied = copiedHex === hex;
+              return (
+                <button
+                  key={`${hex}-${index}`}
+                  type="button"
+                  onClick={() => handleCopyColor(hex)}
+                  title={`Sao chép mã màu ${hex}`}
+                  aria-label={`Sao chép mã màu ${hex}`}
+                  className="inline-flex items-center gap-1.5 px-1.5 py-1 hover:bg-white border border-transparent hover:border-[#E2DDD5] transition-all cursor-pointer group"
+                >
+                  <span
+                    className="w-4 h-4 border border-[#E2DDD5] inline-flex items-center justify-center shrink-0 transition-transform duration-200 group-hover:scale-110"
+                    style={{ backgroundColor: hex }}
+                  >
+                    {isCopied && <Check className="w-2.5 h-2.5 text-white drop-shadow" />}
                   </span>
-                )}
-              </div>
-            ))}
+                  {!compact && (
+                    <span className="text-[11px] font-mono tabular-nums text-[#8C8275] group-hover:text-[#1C1B19]">
+                      {isCopied ? "Đã chép" : hex}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
           </div>
         </div>
       </div>

@@ -1,6 +1,21 @@
 import React, { useEffect, useState } from "react";
-import { X, Lock, ShieldCheck, AlertCircle, Loader2, Cloud } from "lucide-react";
-import { signInWithPopup, signOut, User } from "firebase/auth";
+import {
+  X,
+  Lock,
+  ShieldCheck,
+  AlertCircle,
+  Loader2,
+  CheckCircle2,
+  KeyRound,
+} from "lucide-react";
+import {
+  EmailAuthProvider,
+  linkWithCredential,
+  signInWithEmailAndPassword,
+  signInWithPopup,
+  signOut,
+  User,
+} from "firebase/auth";
 import { ADMIN_EMAIL, auth, googleProvider } from "../firebase";
 
 interface AuthModalProps {
@@ -22,16 +37,26 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   onAdminAuthenticated,
   onLogout,
 }) => {
+  const [serverAvailable, setServerAvailable] = useState(true);
   const [requiresSetup, setRequiresSetup] = useState(false);
   const [expectedUsername, setExpectedUsername] = useState("admin");
   const [username, setUsername] = useState("admin");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
 
+  const [linkPassword, setLinkPassword] = useState("");
+  const [linkNotice, setLinkNotice] = useState("");
+  const [isLinkingPassword, setIsLinkingPassword] = useState(false);
+
   const [isLoadingStatus, setIsLoadingStatus] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [isConnectingFirebase, setIsConnectingFirebase] = useState(false);
+  const [isGoogleLoading, setIsGoogleLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
+
+  const isFirebaseAdmin =
+    Boolean(firebaseUser?.emailVerified) &&
+    firebaseUser?.email === ADMIN_EMAIL;
+  const isAuthenticated = Boolean(adminToken) || isFirebaseAdmin;
 
   useEffect(() => {
     if (!isOpen) return;
@@ -42,19 +67,28 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     window.addEventListener("keydown", onKeyDown);
 
     setErrorMessage("");
+    setLinkNotice("");
     setPassword("");
     setConfirmPassword("");
+    setLinkPassword("");
     setIsLoadingStatus(true);
 
     fetch("/api/auth/status", {
       headers: adminToken ? { Authorization: `Bearer ${adminToken}` } : {},
     })
-      .then((res) => res.json())
+      .then(async (res) => {
+        const ct = res.headers.get("content-type") || "";
+        if (!res.ok || !ct.includes("application/json")) {
+          throw new Error("static-host");
+        }
+        return res.json();
+      })
       .then(
         (data: {
           requiresSetup?: boolean;
           expectedUsername?: string;
         }) => {
+          setServerAvailable(true);
           setRequiresSetup(Boolean(data.requiresSetup));
           const expUser = data.expectedUsername || "admin";
           setExpectedUsername(expUser);
@@ -62,7 +96,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         }
       )
       .catch(() => {
-        setErrorMessage("Không thể kiểm tra trạng thái xác thực máy chủ.");
+        // Static hosting (e.g. GitHub Pages): authenticate directly via Firebase
+        setServerAvailable(false);
+        setRequiresSetup(false);
       })
       .finally(() => setIsLoadingStatus(false));
 
@@ -74,9 +110,24 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
   if (!isOpen) return null;
 
-  const isFirebaseAdmin =
-    Boolean(firebaseUser?.emailVerified) &&
-    firebaseUser?.email === ADMIN_EMAIL;
+  const tryFirebaseEmailLogin = async (
+    loginInput: string,
+    pass: string
+  ): Promise<boolean> => {
+    const targetEmail = loginInput.includes("@")
+      ? loginInput.trim()
+      : ADMIN_EMAIL;
+    try {
+      const cred = await signInWithEmailAndPassword(auth, targetEmail, pass);
+      if (cred.user.email !== ADMIN_EMAIL) {
+        await signOut(auth);
+        return false;
+      }
+      return true;
+    } catch {
+      return false;
+    }
+  };
 
   const handleSubmitCredentials = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -95,62 +146,125 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
     setIsSubmitting(true);
     try {
-      const endpoint = requiresSetup ? "/api/auth/setup" : "/api/auth/login";
-      const res = await fetch(endpoint, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          username: username.trim(),
-          password,
-        }),
-      });
+      let loggedServerToken: string | null = null;
+      let loggedServerUser = expectedUsername;
 
-      const data = (await res.json()) as {
-        token?: string;
-        username?: string;
-        error?: string;
-        requiresSetup?: boolean;
-      };
+      if (serverAvailable) {
+        const endpoint = requiresSetup ? "/api/auth/setup" : "/api/auth/login";
+        const res = await fetch(endpoint, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            username: username.trim(),
+            password,
+          }),
+        });
 
-      if (!res.ok || !data.token) {
-        if (data.requiresSetup) {
-          setRequiresSetup(true);
+        const data = (await res.json()) as {
+          token?: string;
+          username?: string;
+          error?: string;
+          requiresSetup?: boolean;
+        };
+
+        if (!res.ok || !data.token) {
+          if (data.requiresSetup) {
+            setRequiresSetup(true);
+          }
+          // Try Firebase email/password fallback in case user configured it in Firebase Console
+          const fbOk = await tryFirebaseEmailLogin(username, password);
+          if (!fbOk) {
+            throw new Error(data.error || "Tên đăng nhập hoặc mật khẩu chưa đúng.");
+          }
+        } else {
+          loggedServerToken = data.token;
+          loggedServerUser = data.username || expectedUsername;
         }
-        throw new Error(data.error || "Đăng nhập không thành công.");
+      } else {
+        // Static hosting mode (GitHub Pages): sign in via Firebase Email/Password
+        const fbOk = await tryFirebaseEmailLogin(username, password);
+        if (!fbOk) {
+          throw new Error(
+            "Trên GitHub Pages tĩnh, hãy nhấn nút 'Đăng nhập bằng Google' bên dưới hoặc bật Email/Mật khẩu trong Firebase Console."
+          );
+        }
       }
 
-      onAdminAuthenticated(data.token, data.username || expectedUsername);
+      // Silently also sign into Firebase Auth if Email/Password matches in Firebase Console
+      if (!isFirebaseAdmin) {
+        await tryFirebaseEmailLogin(username, password);
+      }
+
+      if (loggedServerToken) {
+        onAdminAuthenticated(loggedServerToken, loggedServerUser);
+      } else {
+        onClose();
+      }
       setPassword("");
       setConfirmPassword("");
       setRequiresSetup(false);
     } catch (err: unknown) {
       setErrorMessage(
-        err instanceof Error ? err.message : "Lỗi đăng nhập quản trị."
+        err instanceof Error ? err.message : "Đăng nhập không thành công."
       );
     } finally {
       setIsSubmitting(false);
     }
   };
 
-  const handleConnectFirebase = async () => {
+  const handleGoogleAdminSignIn = async () => {
     setErrorMessage("");
-    setIsConnectingFirebase(true);
+    setIsGoogleLoading(true);
     try {
       const cred = await signInWithPopup(auth, googleProvider);
       if (cred.user.email !== ADMIN_EMAIL) {
         await signOut(auth);
         setErrorMessage(
-          `Tài khoản Google (${cred.user.email}) không trùng với email quản trị (${ADMIN_EMAIL}).`
+          `Tài khoản Google (${cred.user.email}) không có quyền quản trị (${ADMIN_EMAIL}).`
         );
+        return;
       }
+      onClose();
     } catch (err: unknown) {
       setErrorMessage(
         err instanceof Error
           ? err.message
-          : "Không thể kết nối phiên Firebase Google."
+          : "Không thể đăng nhập bằng Google Firebase."
       );
     } finally {
-      setIsConnectingFirebase(false);
+      setIsGoogleLoading(false);
+    }
+  };
+
+  const handleLinkPassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!firebaseUser || linkPassword.length < 6) {
+      setErrorMessage("Mật khẩu liên kết cần tối thiểu 6 ký tự.");
+      return;
+    }
+    setErrorMessage("");
+    setLinkNotice("");
+    setIsLinkingPassword(true);
+    try {
+      const credential = EmailAuthProvider.credential(ADMIN_EMAIL, linkPassword);
+      await linkWithCredential(firebaseUser, credential);
+      setLinkPassword("");
+      setLinkNotice(
+        "Đã liên kết mật khẩu! Từ nay bạn có thể đăng nhập bằng mật khẩu trực tiếp trên mọi thiết bị."
+      );
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "";
+      if (msg.includes("auth/operation-not-allowed")) {
+        setErrorMessage(
+          "Hãy bật nhà cung cấp Email/Password trong Firebase Console > Authentication > Sign-in method để dùng tính năng đăng nhập không cần Google popup."
+        );
+      } else if (msg.includes("auth/provider-already-linked")) {
+        setLinkNotice("Tài khoản đã được liên kết mật khẩu trước đó.");
+      } else {
+        setErrorMessage(msg || "Không thể liên kết mật khẩu.");
+      }
+    } finally {
+      setIsLinkingPassword(false);
     }
   };
 
@@ -164,18 +278,18 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="w-full max-w-md bg-white border border-[#E2DDD5] overflow-hidden">
+      <div className="lumina-modal-panel w-full max-w-md bg-white border border-[#E2DDD5] overflow-hidden max-h-[92vh] flex flex-col">
         {/* Header */}
-        <div className="px-6 py-5 border-b border-[#E2DDD5] bg-[#FAF9F6] flex items-start justify-between gap-4">
+        <div className="px-6 py-5 border-b border-[#E2DDD5] bg-[#FAF9F6] flex items-start justify-between gap-4 shrink-0">
           <div>
             <p className="text-[10px] tracking-[0.18em] uppercase text-[#8C8275] mb-1">
-              Quyền quản trị · Lumina
+              Quản trị · Đồng bộ đa thiết bị
             </p>
             <h2
               id="auth-modal-title"
               className="font-serif text-[28px] text-[#1C1B19] leading-tight font-normal"
             >
-              {adminToken ? "Phiên quản trị viên" : "Đăng nhập Admin"}
+              {isAuthenticated ? "Tài khoản quản trị" : "Đăng nhập Admin"}
             </h2>
           </div>
           <button
@@ -188,59 +302,81 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           </button>
         </div>
 
-        <div className="p-6 space-y-5">
+        <div className="p-6 space-y-5 overflow-y-auto pb-safe">
           {isLoadingStatus ? (
             <div className="py-8 flex items-center justify-center gap-2.5 text-[13px] text-[#8C8275]">
               <Loader2 className="w-4 h-4 animate-spin text-[#8A6B49]" />
-              <span>Đang kiểm tra trạng thái xác thực...</span>
+              <span>Đang kiểm tra phiên quản trị...</span>
             </div>
-          ) : adminToken ? (
-            <div className="space-y-5">
+          ) : isAuthenticated ? (
+            <div className="space-y-4">
               <div className="border border-[#E2DDD5] bg-[#FAF9F6] p-4 space-y-2">
                 <div className="flex items-center gap-2 text-[#1C1B19] text-[13px] font-medium">
                   <ShieldCheck className="w-4 h-4 text-[#8A6B49]" />
-                  <span>Đã xác thực tài khoản: {adminUsername || "admin"}</span>
+                  <span>
+                    Đã đăng nhập:{" "}
+                    {isFirebaseAdmin
+                      ? firebaseUser?.email
+                      : adminUsername || "admin"}
+                  </span>
                 </div>
                 <p className="text-[12px] text-[#8C8275] leading-relaxed">
-                  Bạn có quyền đăng ảnh mới, chỉnh sửa lời bình và xóa khoảnh khắc.
+                  {isFirebaseAdmin
+                    ? "Phiên Firebase đang đồng bộ trực tiếp trên mọi thiết bị. Bạn có thể đăng ảnh, sửa bài và sửa toàn bộ nội dung trang web."
+                    : "Bạn đang bật quyền quản trị máy chủ. Nhấn xác thực Firebase bên dưới 1 lần để đồng bộ bài viết sang thiết bị khác."}
                 </p>
               </div>
 
-              {/* Firebase Cloud Sync Status */}
-              <div className="border border-[#E2DDD5] p-4 space-y-3">
-                <div className="flex items-center gap-2 text-[12px] font-medium text-[#1C1B19]">
-                  <Cloud className="w-4 h-4 text-[#8A6B49]" />
-                  <span>Đồng bộ Firebase Firestore &amp; Storage</span>
-                </div>
-
-                {isFirebaseAdmin ? (
+              {!isFirebaseAdmin ? (
+                <button
+                  type="button"
+                  onClick={handleGoogleAdminSignIn}
+                  disabled={isGoogleLoading}
+                  className="w-full min-h-[44px] px-4 bg-[#8A6B49] hover:bg-[#73583B] disabled:opacity-50 text-white text-[11px] font-medium tracking-[0.16em] uppercase inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                >
+                  {isGoogleLoading ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <CheckCircle2 className="w-4 h-4" />
+                  )}
+                  <span>Xác thực ghi Firebase ({ADMIN_EMAIL})</span>
+                </button>
+              ) : (
+                <form
+                  onSubmit={handleLinkPassword}
+                  className="border border-[#E2DDD5] p-4 space-y-3"
+                >
+                  <div className="flex items-center gap-2 text-[12px] font-medium text-[#1C1B19]">
+                    <KeyRound className="w-4 h-4 text-[#8A6B49]" />
+                    <span>Liên kết mật khẩu đăng nhập nhanh (tùy chọn)</span>
+                  </div>
                   <p className="text-[12px] text-[#8C8275] leading-relaxed">
-                    Đã kết nối phiên đám mây với{" "}
-                    <strong className="text-[#1C1B19]">{firebaseUser?.email}</strong>. Mọi
-                    thay đổi được lưu trực tiếp lên Firestore &amp; Firebase Storage.
+                    Sau khi bật Email/Password trong Firebase Console, liên kết mật khẩu
+                    một lần để các thiết bị khác đăng nhập bằng{" "}
+                    <strong className="text-[#1C1B19]">admin</strong> mà không cần
+                    popup Google.
                   </p>
-                ) : (
-                  <>
-                    <p className="text-[12px] text-[#8C8275] leading-relaxed">
-                      Kết nối Google Firebase ({ADMIN_EMAIL}) để đồng bộ dữ liệu và tải ảnh
-                      trực tiếp lên Firebase Storage.
-                    </p>
+                  <div className="flex gap-2">
+                    <input
+                      type="password"
+                      value={linkPassword}
+                      onChange={(e) => setLinkPassword(e.target.value)}
+                      placeholder="Nhập mật khẩu liên kết..."
+                      className="flex-1 min-w-0 min-h-[42px] px-3 border border-[#E2DDD5] bg-[#FAF9F6] text-[13px] text-[#1C1B19] focus:outline-none focus:border-[#8A6B49]"
+                    />
                     <button
-                      type="button"
-                      onClick={handleConnectFirebase}
-                      disabled={isConnectingFirebase}
-                      className="w-full min-h-[44px] px-4 bg-[#8A6B49] hover:bg-[#73583B] disabled:opacity-50 text-white text-[11px] font-medium tracking-[0.16em] uppercase inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                      type="submit"
+                      disabled={isLinkingPassword || linkPassword.length < 6}
+                      className="min-h-[42px] px-4 bg-[#1C1B19] hover:bg-[#8A6B49] disabled:opacity-40 text-white text-[10px] tracking-[0.14em] uppercase whitespace-nowrap cursor-pointer"
                     >
-                      {isConnectingFirebase ? (
-                        <Loader2 className="w-4 h-4 animate-spin" />
-                      ) : (
-                        <Cloud className="w-4 h-4" />
-                      )}
-                      <span>Kết nối Firebase Cloud</span>
+                      {isLinkingPassword ? "Đang lưu..." : "Liên kết"}
                     </button>
-                  </>
-                )}
-              </div>
+                  </div>
+                  {linkNotice && (
+                    <p className="text-[12px] text-[#8A6B49]">{linkNotice}</p>
+                  )}
+                </form>
+              )}
 
               {errorMessage && (
                 <div className="border border-[#8B2E2E]/40 bg-[#FAF9F6] p-3 flex items-start gap-2 text-[12px] text-[#8B2E2E]">
@@ -267,100 +403,128 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               </div>
             </div>
           ) : (
-            <form onSubmit={handleSubmitCredentials} className="space-y-4">
-              <p className="text-[13px] text-[#8C8275] leading-relaxed">
-                {requiresSetup
-                  ? "Môi trường hiện chưa đặt biến ADMIN_PASSWORD. Hãy thiết lập mật khẩu Admin lần đầu để mở khóa quyền chỉnh sửa."
-                  : "Khách truy cập chỉ có quyền xem. Đăng nhập tài khoản Admin để đăng ảnh, chỉnh sửa và đồng bộ dữ liệu."}
-              </p>
-
-              <div>
-                <label
-                  htmlFor="admin-username"
-                  className="block text-[10px] tracking-[0.16em] uppercase text-[#8C8275] mb-1.5"
+            <div className="space-y-5">
+              {/* Primary 1-Click Google Firebase Auth (works everywhere, persists across reloads & GitHub Pages) */}
+              <div className="space-y-2.5">
+                <button
+                  type="button"
+                  onClick={handleGoogleAdminSignIn}
+                  disabled={isGoogleLoading}
+                  className="w-full min-h-[46px] px-5 bg-[#8A6B49] hover:bg-[#73583B] disabled:opacity-50 text-white text-[11px] font-medium tracking-[0.16em] uppercase inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
                 >
-                  Tên đăng nhập
-                </label>
-                <input
-                  id="admin-username"
-                  type="text"
-                  autoComplete="username"
-                  value={username}
-                  onChange={(e) => setUsername(e.target.value)}
-                  required
-                  className="w-full min-h-[44px] px-3.5 border border-[#E2DDD5] bg-[#FAF9F6] text-[14px] text-[#1C1B19] focus:outline-none focus:border-[#8A6B49]"
-                />
+                  {isGoogleLoading ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <ShieldCheck className="w-4 h-4" />
+                  )}
+                  <span>Đăng nhập nhanh Admin (Google)</span>
+                </button>
+                <p className="text-[11px] text-[#8C8275] text-center">
+                  Tự động ghi nhớ phiên và đồng bộ trực tiếp qua Firebase trên mọi thiết bị.
+                </p>
               </div>
 
-              <div>
-                <label
-                  htmlFor="admin-password"
-                  className="block text-[10px] tracking-[0.16em] uppercase text-[#8C8275] mb-1.5"
-                >
-                  {requiresSetup ? "Tạo mật khẩu Admin" : "Mật khẩu"}
-                </label>
-                <input
-                  id="admin-password"
-                  type="password"
-                  autoComplete={requiresSetup ? "new-password" : "current-password"}
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  required
-                  placeholder="Nhập mật khẩu quản trị..."
-                  className="w-full min-h-[44px] px-3.5 border border-[#E2DDD5] bg-[#FAF9F6] text-[14px] text-[#1C1B19] focus:outline-none focus:border-[#8A6B49]"
-                />
+              <div className="relative flex items-center justify-center">
+                <div className="border-t border-[#E2DDD5] w-full" />
+                <span className="bg-white px-3 text-[10px] tracking-[0.16em] uppercase text-[#8C8275] shrink-0">
+                  Hoặc dùng mật khẩu
+                </span>
+                <div className="border-t border-[#E2DDD5] w-full" />
               </div>
 
-              {requiresSetup && (
+              <form onSubmit={handleSubmitCredentials} className="space-y-4">
                 <div>
                   <label
-                    htmlFor="admin-confirm-password"
+                    htmlFor="admin-username"
                     className="block text-[10px] tracking-[0.16em] uppercase text-[#8C8275] mb-1.5"
                   >
-                    Xác nhận mật khẩu
+                    Tên đăng nhập hoặc Email Admin
                   </label>
                   <input
-                    id="admin-confirm-password"
-                    type="password"
-                    autoComplete="new-password"
-                    value={confirmPassword}
-                    onChange={(e) => setConfirmPassword(e.target.value)}
+                    id="admin-username"
+                    type="text"
+                    autoComplete="username"
+                    value={username}
+                    onChange={(e) => setUsername(e.target.value)}
                     required
-                    placeholder="Nhập lại mật khẩu..."
                     className="w-full min-h-[44px] px-3.5 border border-[#E2DDD5] bg-[#FAF9F6] text-[14px] text-[#1C1B19] focus:outline-none focus:border-[#8A6B49]"
                   />
                 </div>
-              )}
 
-              {errorMessage && (
-                <div className="border border-[#8B2E2E]/40 bg-[#FAF9F6] p-3 flex items-start gap-2 text-[12px] text-[#8B2E2E]">
-                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-                  <span>{errorMessage}</span>
+                <div>
+                  <label
+                    htmlFor="admin-password"
+                    className="block text-[10px] tracking-[0.16em] uppercase text-[#8C8275] mb-1.5"
+                  >
+                    {requiresSetup ? "Tạo mật khẩu Admin" : "Mật khẩu"}
+                  </label>
+                  <input
+                    id="admin-password"
+                    type="password"
+                    autoComplete={
+                      requiresSetup ? "new-password" : "current-password"
+                    }
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    required
+                    placeholder="Nhập mật khẩu quản trị..."
+                    className="w-full min-h-[44px] px-3.5 border border-[#E2DDD5] bg-[#FAF9F6] text-[14px] text-[#1C1B19] focus:outline-none focus:border-[#8A6B49]"
+                  />
                 </div>
-              )}
 
-              <div className="pt-2 flex items-center justify-end gap-3">
-                <button
-                  type="button"
-                  onClick={onClose}
-                  className="min-h-[44px] px-5 border border-[#E2DDD5] text-[#1C1B19] hover:border-[#1C1B19] text-[11px] font-medium tracking-[0.16em] uppercase transition-colors cursor-pointer"
-                >
-                  Đóng
-                </button>
-                <button
-                  type="submit"
-                  disabled={isSubmitting}
-                  className="min-h-[44px] px-6 bg-[#1C1B19] hover:bg-[#8A6B49] disabled:opacity-50 text-white text-[11px] font-medium tracking-[0.16em] uppercase inline-flex items-center gap-2 transition-colors cursor-pointer"
-                >
-                  {isSubmitting ? (
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                  ) : (
-                    <Lock className="w-4 h-4" />
-                  )}
-                  <span>{requiresSetup ? "Thiết lập & Đăng nhập" : "Đăng nhập"}</span>
-                </button>
-              </div>
-            </form>
+                {requiresSetup && (
+                  <div>
+                    <label
+                      htmlFor="admin-confirm-password"
+                      className="block text-[10px] tracking-[0.16em] uppercase text-[#8C8275] mb-1.5"
+                    >
+                      Xác nhận mật khẩu
+                    </label>
+                    <input
+                      id="admin-confirm-password"
+                      type="password"
+                      autoComplete="new-password"
+                      value={confirmPassword}
+                      onChange={(e) => setConfirmPassword(e.target.value)}
+                      required
+                      placeholder="Nhập lại mật khẩu..."
+                      className="w-full min-h-[44px] px-3.5 border border-[#E2DDD5] bg-[#FAF9F6] text-[14px] text-[#1C1B19] focus:outline-none focus:border-[#8A6B49]"
+                    />
+                  </div>
+                )}
+
+                {errorMessage && (
+                  <div className="border border-[#8B2E2E]/40 bg-[#FAF9F6] p-3 flex items-start gap-2 text-[12px] text-[#8B2E2E]">
+                    <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                    <span>{errorMessage}</span>
+                  </div>
+                )}
+
+                <div className="pt-1 flex items-center justify-end gap-3">
+                  <button
+                    type="button"
+                    onClick={onClose}
+                    className="min-h-[44px] px-5 border border-[#E2DDD5] text-[#1C1B19] hover:border-[#1C1B19] text-[11px] font-medium tracking-[0.16em] uppercase transition-colors cursor-pointer"
+                  >
+                    Đóng
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={isSubmitting}
+                    className="min-h-[44px] px-6 bg-[#1C1B19] hover:bg-[#8A6B49] disabled:opacity-50 text-white text-[11px] font-medium tracking-[0.16em] uppercase inline-flex items-center gap-2 transition-colors cursor-pointer"
+                  >
+                    {isSubmitting ? (
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                    ) : (
+                      <Lock className="w-4 h-4" />
+                    )}
+                    <span>
+                      {requiresSetup ? "Thiết lập & Đăng nhập" : "Đăng nhập"}
+                    </span>
+                  </button>
+                </div>
+              </form>
+            </div>
           )}
         </div>
       </div>

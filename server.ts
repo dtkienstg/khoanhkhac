@@ -17,6 +17,20 @@ const ai = new GoogleGenAI({
   httpOptions: { headers: { "User-Agent": "aistudio-build" } },
 });
 
+const ADMIN_EMAIL = "kienm3525002@gstudent.ctu.edu.vn";
+let firebaseWebApiKey = "";
+try {
+  const fbCfgPath = path.resolve(__dirname, "firebase-applet-config.json");
+  if (fs.existsSync(fbCfgPath)) {
+    const parsedCfg = JSON.parse(fs.readFileSync(fbCfgPath, "utf8")) as {
+      apiKey?: string;
+    };
+    firebaseWebApiKey = parsedCfg.apiKey || "";
+  }
+} catch {
+  firebaseWebApiKey = "";
+}
+
 const SESSION_SECRET =
   process.env.ADMIN_SESSION_SECRET || crypto.randomBytes(32).toString("hex");
 const TOKEN_TTL_MS = 12 * 60 * 60 * 1000;
@@ -103,6 +117,38 @@ function verifyAdminToken(authHeader: string | undefined): {
     return { valid: true, username: decoded.sub };
   } catch {
     return { valid: false };
+  }
+}
+
+async function verifyFirebaseAdminIdToken(
+  authHeader: string | undefined
+): Promise<boolean> {
+  if (!authHeader || !authHeader.startsWith("Bearer ") || !firebaseWebApiKey) {
+    return false;
+  }
+  const idToken = authHeader.slice(7).trim();
+  if (!idToken || idToken.split(".").length !== 3) {
+    return false;
+  }
+  try {
+    const resp = await fetch(
+      `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(
+        firebaseWebApiKey
+      )}`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ idToken }),
+      }
+    );
+    if (!resp.ok) return false;
+    const data = (await resp.json()) as {
+      users?: { email?: string; emailVerified?: boolean }[];
+    };
+    const user = data.users?.[0];
+    return Boolean(user && user.emailVerified === true && user.email === ADMIN_EMAIL);
+  } catch {
+    return false;
   }
 }
 
@@ -255,7 +301,10 @@ async function createServer() {
   app.post("/api/analyze-image", async (req, res) => {
     try {
       const authCheck = verifyAdminToken(req.headers.authorization);
-      if (!authCheck.valid) {
+      const firebaseValid = authCheck.valid
+        ? true
+        : await verifyFirebaseAdminIdToken(req.headers.authorization);
+      if (!firebaseValid) {
         res.status(401).json({
           error: "Vui lòng đăng nhập tài khoản Admin để sử dụng phân tích Gemini Vision.",
         });

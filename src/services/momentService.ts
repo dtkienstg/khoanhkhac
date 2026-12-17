@@ -63,6 +63,42 @@ function dataUrlToBlob(dataUrl: string): Blob {
   return new Blob([bytes], { type: mime });
 }
 
+async function compactDataUrlForFirestore(
+  dataUrl: string,
+  maxChars = 540000
+): Promise<string> {
+  if (dataUrl.length <= maxChars) return dataUrl;
+
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      const steps: { maxDim: number; quality: number }[] = [
+        { maxDim: 1000, quality: 0.72 },
+        { maxDim: 820, quality: 0.66 },
+        { maxDim: 680, quality: 0.6 },
+        { maxDim: 540, quality: 0.54 },
+      ];
+      for (const step of steps) {
+        const scale = Math.min(1, step.maxDim / Math.max(img.width, img.height));
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.max(1, Math.round(img.width * scale));
+        canvas.height = Math.max(1, Math.round(img.height * scale));
+        const ctx = canvas.getContext("2d");
+        if (!ctx) continue;
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        const candidate = canvas.toDataURL("image/jpeg", step.quality);
+        if (candidate.length <= maxChars || step === steps[steps.length - 1]) {
+          resolve(candidate);
+          return;
+        }
+      }
+      resolve(dataUrl.slice(0, maxChars));
+    };
+    img.onerror = () => resolve(dataUrl.slice(0, maxChars));
+    img.src = dataUrl;
+  });
+}
+
 function sanitizeHashtags(tags: string[]): string[] {
   return tags
     .map((t) => t.trim())
@@ -269,7 +305,7 @@ export async function saveSiteContentInFirestore(
       ).slice(0, 160),
       heroImageUrl: (
         content.heroImageUrl.trim() || DEFAULT_SITE_CONTENT.heroImageUrl
-      ).slice(0, 2048),
+      ).slice(0, 650000),
       heroKicker: (content.heroKicker.trim() || DEFAULT_SITE_CONTENT.heroKicker).slice(
         0,
         160
@@ -326,16 +362,22 @@ export async function uploadMomentImageToStorage(
   dataUrl: string,
   momentId: string,
   uid: string
-): Promise<{ imageUrl: string; storagePath: string }> {
+): Promise<{ imageUrl: string; storagePath?: string }> {
   const storagePath = `moments/${uid}/${momentId}.jpg`;
-  const fileRef = ref(storage, storagePath);
-  const blob = dataUrlToBlob(dataUrl);
-  await uploadBytes(fileRef, blob, {
-    contentType: "image/jpeg",
-    cacheControl: "public,max-age=31536000",
-  });
-  const imageUrl = await getDownloadURL(fileRef);
-  return { imageUrl, storagePath };
+  try {
+    const fileRef = ref(storage, storagePath);
+    const blob = dataUrlToBlob(dataUrl);
+    await uploadBytes(fileRef, blob, {
+      contentType: "image/jpeg",
+      cacheControl: "public,max-age=31536000",
+    });
+    const imageUrl = await getDownloadURL(fileRef);
+    return { imageUrl, storagePath };
+  } catch {
+    // Fallback to compact JPEG stored directly in Firestore if Storage bucket rules deny upload
+    const compactUrl = await compactDataUrlForFirestore(dataUrl, 540000);
+    return { imageUrl: compactUrl };
+  }
 }
 
 export async function uploadHeroImageToStorage(
@@ -343,13 +385,17 @@ export async function uploadHeroImageToStorage(
   uid: string
 ): Promise<string> {
   const storagePath = `site/${uid}/hero_${Date.now()}.jpg`;
-  const fileRef = ref(storage, storagePath);
-  const blob = dataUrlToBlob(dataUrl);
-  await uploadBytes(fileRef, blob, {
-    contentType: "image/jpeg",
-    cacheControl: "public,max-age=31536000",
-  });
-  return getDownloadURL(fileRef);
+  try {
+    const fileRef = ref(storage, storagePath);
+    const blob = dataUrlToBlob(dataUrl);
+    await uploadBytes(fileRef, blob, {
+      contentType: "image/jpeg",
+      cacheControl: "public,max-age=31536000",
+    });
+    return await getDownloadURL(fileRef);
+  } catch {
+    return compactDataUrlForFirestore(dataUrl, 540000);
+  }
 }
 
 export interface CreateMomentInput {
@@ -372,7 +418,7 @@ export async function createMomentInFirestore(
   try {
     const payload: Record<string, unknown> = {
       id: input.id.slice(0, 128),
-      imageUrl: input.imageUrl.slice(0, 2048),
+      imageUrl: input.imageUrl.slice(0, 650000),
       caption: input.caption.trim().slice(0, 1000),
       hashtags: sanitizeHashtags(input.hashtags),
       style: input.style,
@@ -425,7 +471,7 @@ export async function updateMomentInFirestore(
       updatedAt: serverTimestamp(),
     };
     if (patch.imageUrl) {
-      updatePayload.imageUrl = patch.imageUrl.slice(0, 2048);
+      updatePayload.imageUrl = patch.imageUrl.slice(0, 650000);
     }
     if (patch.storagePath) {
       updatePayload.storagePath = patch.storagePath.slice(0, 256);

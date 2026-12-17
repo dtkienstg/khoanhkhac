@@ -126,10 +126,22 @@ export default function App() {
   const [showScrollTop, setShowScrollTop] = useState(false);
   const [toastMessage, setToastMessage] = useState<string>("");
 
-  const isAdmin = Boolean(adminToken);
   const isFirebaseAdmin =
     Boolean(firebaseUser?.emailVerified) &&
     firebaseUser?.email === ADMIN_EMAIL;
+  const isAdmin = Boolean(adminToken) || isFirebaseAdmin;
+
+  const getAuthToken = async (): Promise<string | null> => {
+    if (adminToken) return adminToken;
+    if (isFirebaseAdmin && firebaseUser) {
+      try {
+        return await firebaseUser.getIdToken();
+      } catch {
+        return null;
+      }
+    }
+    return null;
+  };
 
   const showToast = (msg: string) => {
     setToastMessage(msg);
@@ -315,9 +327,8 @@ export default function App() {
   ): Promise<CommentItem | null> => {
     if (!isAdmin) return null;
     if (!isFirebaseAdmin || !firebaseUser?.uid) {
-      showToast(
-        "Vui lòng kết nối Firebase Cloud trong phần Đăng nhập để lưu ghi chú."
-      );
+      setIsAuthOpen(true);
+      showToast("Vui lòng xác thực tài khoản quản trị Firebase để lưu ghi chú.");
       return null;
     }
     try {
@@ -362,12 +373,12 @@ export default function App() {
     if (!isAdmin) return;
     const target = posts.find((p) => p.id === postId);
     if (target?.isLocalSample) {
-      showToast("Hãy nhấn 'Đồng bộ 4 bài mẫu' lên Cloud trước khi chỉnh sửa.");
+      showToast("Hãy nhấn 'Lưu 4 bài mẫu lên Firebase' trên thanh trên cùng trước khi chỉnh sửa.");
       return;
     }
     if (!isFirebaseAdmin) {
       setIsAuthOpen(true);
-      showToast("Cần kết nối Google Firebase Cloud để cập nhật Firestore.");
+      showToast("Vui lòng xác thực tài khoản quản trị Firebase để cập nhật Firestore.");
       return;
     }
     await updateMomentInFirestore(postId, patch);
@@ -383,21 +394,21 @@ export default function App() {
   const handleConfirmDelete = async () => {
     if (!postToDelete || !isAdmin) return;
     if (postToDelete.isLocalSample) {
-      showToast("Bài mẫu trưng bày cục bộ chưa đồng bộ lên Cloud.");
+      showToast("Bài mẫu trưng bày cục bộ chưa lưu lên Firebase.");
       setPostToDelete(null);
       return;
     }
     if (!isFirebaseAdmin) {
       setPostToDelete(null);
       setIsAuthOpen(true);
-      showToast("Cần kết nối Google Firebase Cloud để xóa bài trên Firestore.");
+      showToast("Vui lòng xác thực tài khoản quản trị Firebase để xóa bài viết.");
       return;
     }
 
     try {
       await deleteMomentInFirestore(postToDelete.id, postToDelete.storagePath);
       setPostToDelete(null);
-      showToast("Đã xóa khoảnh khắc khỏi Firestore và Firebase Storage.");
+      showToast("Đã xóa khoảnh khắc khỏi Firebase.");
     } catch (err: unknown) {
       setPostToDelete(null);
       showToast(
@@ -410,12 +421,12 @@ export default function App() {
     if (!isAdmin) return;
     if (!isFirebaseAdmin || !firebaseUser?.uid) {
       setIsAuthOpen(true);
-      showToast("Vui lòng kết nối Firebase Cloud (Google) để đồng bộ bài mẫu.");
+      showToast("Vui lòng xác thực tài khoản quản trị Firebase để lưu 4 bài mẫu.");
       return;
     }
     try {
       await seedSampleMomentsToFirestore(firebaseUser.uid);
-      showToast("Đã đồng bộ 4 khoảnh khắc mẫu lên Firestore.");
+      showToast("Đã lưu 4 khoảnh khắc mẫu lên Firebase Firestore.");
     } catch (err: unknown) {
       showToast(
         err instanceof Error ? err.message : "Lỗi đồng bộ bài mẫu lên Firestore."
@@ -478,7 +489,6 @@ export default function App() {
         siteContent={siteContent}
         isAdmin={isAdmin}
         isEditMode={isEditMode}
-        isFirebaseConnected={isFirebaseAdmin}
         canSeedCloud={cloudMoments.length === 0}
         scrollProgress={scrollProgress}
         isScrolled={isScrolled}
@@ -707,6 +717,7 @@ export default function App() {
                       key={post.id}
                       post={post}
                       revealIndex={idx}
+                      featured={idx === 0 && filteredPosts.length > 1}
                       isAdmin={isAdmin}
                       isEditMode={isEditMode}
                       isFirebaseAdmin={isFirebaseAdmin}
@@ -910,7 +921,7 @@ export default function App() {
 
       <UploadModal
         isOpen={isUploadOpen}
-        adminToken={adminToken}
+        getAuthToken={getAuthToken}
         firebaseUid={isFirebaseAdmin && firebaseUser ? firebaseUser.uid : null}
         onClose={() => setIsUploadOpen(false)}
         onOpenAuth={() => setIsAuthOpen(true)}
@@ -919,7 +930,7 @@ export default function App() {
           setSelectedStyleFilter("Tất cả");
           setSelectedHashtag("");
           setSearchQuery("");
-          showToast("Đã tải ảnh lên Firebase Storage và đồng bộ Firestore.");
+          showToast("Đã lưu khoảnh khắc lên Firebase và đồng bộ đa thiết bị.");
           window.setTimeout(() => {
             feedSectionRef.current?.scrollIntoView({ behavior: "smooth" });
           }, 150);
@@ -943,10 +954,34 @@ export default function App() {
         onSaveSiteContent={handleSaveSiteContent}
       />
 
-      <LightboxModal
-        post={lightboxPost}
-        onClose={() => setLightboxPost(null)}
-      />
+      {(() => {
+        const lightboxCollection =
+          activeTab === "gallery" ? savedPosts : filteredPosts;
+        const currentIdx = lightboxPost
+          ? lightboxCollection.findIndex((p) => p.id === lightboxPost.id)
+          : -1;
+        const safeIndex = currentIdx >= 0 ? currentIdx : 0;
+        return (
+          <LightboxModal
+            post={lightboxPost}
+            currentIndex={safeIndex}
+            totalCount={lightboxCollection.length}
+            onPrev={() => {
+              if (lightboxCollection.length <= 1) return;
+              const prevIdx =
+                (safeIndex - 1 + lightboxCollection.length) %
+                lightboxCollection.length;
+              setLightboxPost(lightboxCollection[prevIdx]);
+            }}
+            onNext={() => {
+              if (lightboxCollection.length <= 1) return;
+              const nextIdx = (safeIndex + 1) % lightboxCollection.length;
+              setLightboxPost(lightboxCollection[nextIdx]);
+            }}
+            onClose={() => setLightboxPost(null)}
+          />
+        );
+      })()}
 
       <ConfirmDeleteModal
         isOpen={Boolean(postToDelete)}

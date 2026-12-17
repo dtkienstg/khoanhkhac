@@ -77,7 +77,7 @@ service cloud.firestore {
           "locationLabel", "likes", "isPublished", "authorUid", "visualAnalysis", "createdAt", "updatedAt"
         ])
         && data.id is string && data.id.size() <= 128 && data.id == momentId
-        && data.imageUrl is string && data.imageUrl.size() >= 1 && data.imageUrl.size() <= 2048
+        && data.imageUrl is string && data.imageUrl.size() >= 1 && data.imageUrl.size() <= 650000
         && (!("storagePath" in data) || (data.storagePath is string && data.storagePath.size() <= 256))
         && data.caption is string && data.caption.size() >= 1 && data.caption.size() <= 1000
         && isValidHashtags(data.hashtags)
@@ -121,7 +121,7 @@ service cloud.firestore {
         && data.isPublished is bool
         && data.brandName is string && data.brandName.size() >= 1 && data.brandName.size() <= 60
         && data.utilityBarText is string && data.utilityBarText.size() >= 1 && data.utilityBarText.size() <= 160
-        && data.heroImageUrl is string && data.heroImageUrl.size() >= 1 && data.heroImageUrl.size() <= 2048
+        && data.heroImageUrl is string && data.heroImageUrl.size() >= 1 && data.heroImageUrl.size() <= 650000
         && data.heroKicker is string && data.heroKicker.size() >= 1 && data.heroKicker.size() <= 160
         && data.heroTitle is string && data.heroTitle.size() >= 1 && data.heroTitle.size() <= 240
         && data.heroDescription is string && data.heroDescription.size() >= 1 && data.heroDescription.size() <= 500

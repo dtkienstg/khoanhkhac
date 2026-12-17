@@ -6,7 +6,7 @@ import {
   BarChart3,
   LogIn,
   LogOut,
-  Cloud,
+  Database,
   Pencil,
 } from "lucide-react";
 import { SiteContent, SiteEditorTab, TabKey } from "../types";
@@ -16,7 +16,6 @@ interface HeaderProps {
   siteContent: SiteContent;
   isAdmin: boolean;
   isEditMode: boolean;
-  isFirebaseConnected: boolean;
   canSeedCloud: boolean;
   scrollProgress: number;
   isScrolled: boolean;
@@ -36,7 +35,6 @@ export const Header: React.FC<HeaderProps> = ({
   siteContent,
   isAdmin,
   isEditMode,
-  isFirebaseConnected,
   canSeedCloud,
   scrollProgress,
   isScrolled,
@@ -110,19 +108,8 @@ export const Header: React.FC<HeaderProps> = ({
                 onClick={onSeedSamplesToCloud}
                 className="inline-flex items-center gap-1.5 text-[#8A6B49] hover:text-[#1C1B19] transition-colors whitespace-nowrap cursor-pointer py-1"
               >
-                <Cloud className="w-3 h-3" />
-                <span>Đồng bộ 4 bài mẫu</span>
-              </button>
-            )}
-
-            {isAdmin && !isFirebaseConnected && (
-              <button
-                type="button"
-                onClick={onOpenAuth}
-                className="inline-flex items-center gap-1.5 text-[#8A6B49] hover:text-[#1C1B19] transition-colors whitespace-nowrap cursor-pointer py-1"
-              >
-                <Cloud className="w-3 h-3" />
-                <span>Kết nối Cloud</span>
+                <Database className="w-3 h-3" />
+                <span>Lưu 4 bài mẫu lên Firebase</span>
               </button>
             )}
           </div>

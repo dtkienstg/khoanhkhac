@@ -8,7 +8,6 @@ import {
   AlertCircle,
   Loader2,
   Sparkles,
-  Cloud,
 } from "lucide-react";
 import {
   CaptionStyle,
@@ -25,7 +24,7 @@ import { VisualAnalysisStrip } from "./VisualAnalysisStrip";
 
 interface UploadModalProps {
   isOpen: boolean;
-  adminToken: string | null;
+  getAuthToken: () => Promise<string | null>;
   firebaseUid: string | null;
   onClose: () => void;
   onOpenAuth: () => void;
@@ -45,7 +44,7 @@ const CONTEXTS: ContextCategory[] = [
 
 export const UploadModal: React.FC<UploadModalProps> = ({
   isOpen,
-  adminToken,
+  getAuthToken,
   firebaseUid,
   onClose,
   onOpenAuth,
@@ -117,14 +116,49 @@ export const UploadModal: React.FC<UploadModalProps> = ({
     onClose();
   };
 
+  const buildStaticFallbackSuggestions = (
+    style: CaptionStyle,
+    context: ContextCategory
+  ) => {
+    const ctx = context === "Tự động" ? "Đời thường" : context;
+    const byStyle: Record<CaptionStyle, string[]> = {
+      "Thơ mộng": [
+        `Một lát cắt dịu dàng của ${ctx.toLowerCase()}, nơi ánh sáng dừng lại vừa đủ để giữ trọn cảm xúc.`,
+        "Giữa nhịp sống vội vàng, khoảnh khắc tĩnh lặng này như một nốt trầm đáng nhớ.",
+        "Lưu lại chút sắc màu của hôm nay trước khi nắng khẽ nghiêng về cuối phố.",
+      ],
+      "Hài hước": [
+        `Chụp vội một tấm ${ctx.toLowerCase()} mà góc máy lại tình cờ có tâm đến lạ.`,
+        "Không phải nhiếp ảnh gia chuyên nghiệp, chỉ là thấy đẹp thì giơ máy lên thôi.",
+        "Lưu trữ làm bằng chứng cho một ngày trôi qua rất bình yên.",
+      ],
+      "Tối giản": [
+        `${ctx} · Một khoảnh khắc lặng.`,
+        "Ánh sáng, đường nét và sự bình yên vừa đủ.",
+        "Ghi chú ngắn cho một ngày nhẹ nhàng.",
+      ],
+      "Tích cực": [
+        `Năng lượng dịu dàng từ góc nhỏ ${ctx.toLowerCase()} — mỗi ngày đều có điều đáng trân trọng.`,
+        "Bắt gặp một khung hình ấm áp để nhắc mình sống chậm và mỉm cười nhiều hơn.",
+        "Giữ lại khoảnh khắc đẹp này như một lời hẹn cho những ngày rực rỡ phía trước.",
+      ],
+    };
+    setSuggestions(byStyle[style]);
+    setSelectedSuggestionIndex(0);
+    setCaptionText(byStyle[style][0]);
+    setHashtagsText("#lumina #nhatkykhoanhkhac #doithuong");
+    setDetectedContext(ctx);
+  };
+
   const requestGeminiCaptions = async (
     imgUrl: string,
     style: CaptionStyle,
     context: ContextCategory,
     seed: number
   ) => {
-    if (!adminToken) {
-      setErrorMessage("Phiên đăng nhập Admin đã hết hạn. Vui lòng đăng nhập lại.");
+    const token = await getAuthToken();
+    if (!token) {
+      buildStaticFallbackSuggestions(style, context);
       return;
     }
 
@@ -136,7 +170,7 @@ export const UploadModal: React.FC<UploadModalProps> = ({
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          Authorization: `Bearer ${adminToken}`,
+          Authorization: `Bearer ${token}`,
         },
         body: JSON.stringify({
           imageBase64: imgUrl,
@@ -146,6 +180,13 @@ export const UploadModal: React.FC<UploadModalProps> = ({
           variationSeed: seed,
         }),
       });
+
+      const contentType = response.headers.get("content-type") || "";
+      if (!contentType.includes("application/json")) {
+        // Static hosting (e.g. GitHub Pages) has no Express AI endpoint
+        buildStaticFallbackSuggestions(style, context);
+        return;
+      }
 
       const payload = (await response.json()) as {
         captions?: string[];
@@ -182,6 +223,7 @@ export const UploadModal: React.FC<UploadModalProps> = ({
       const msg =
         err instanceof Error ? err.message : "Đã xảy ra lỗi khi phân tích ảnh.";
       setErrorMessage(msg);
+      buildStaticFallbackSuggestions(style, context);
     } finally {
       setIsAnalyzingAI(false);
     }
@@ -281,8 +323,9 @@ export const UploadModal: React.FC<UploadModalProps> = ({
     if (!imageDataUrl || !visualAnalysis) return;
 
     if (!firebaseUid) {
+      onOpenAuth();
       setErrorMessage(
-        "Vui lòng kết nối phiên Firebase Cloud (Google) trong phần Đăng nhập để tải ảnh lên Firebase Storage và Firestore."
+        "Vui lòng xác thực tài khoản quản trị Firebase trong cửa sổ Đăng nhập để lưu bài viết đồng bộ đa thiết bị."
       );
       return;
     }
@@ -372,24 +415,6 @@ export const UploadModal: React.FC<UploadModalProps> = ({
           onSubmit={handlePublishSubmit}
           className="flex-1 overflow-y-auto p-5 sm:p-7 space-y-6 pb-safe"
         >
-          {!firebaseUid && (
-            <div className="border border-[#8A6B49]/50 bg-[#FAF9F6] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-[13px] text-[#1C1B19]">
-              <div className="flex items-start gap-2.5">
-                <Cloud className="w-4 h-4 text-[#8A6B49] shrink-0 mt-0.5" />
-                <span>
-                  Bạn cần kết nối phiên <strong>Firebase Cloud</strong> để lưu ảnh trực tiếp lên
-                  Firebase Storage và đồng bộ Firestore.
-                </span>
-              </div>
-              <button
-                type="button"
-                onClick={onOpenAuth}
-                className="min-h-[40px] px-4 bg-[#8A6B49] hover:bg-[#73583B] text-white text-[11px] tracking-[0.14em] uppercase whitespace-nowrap cursor-pointer self-start sm:self-auto"
-              >
-                Kết nối ngay
-              </button>
-            </div>
-          )}
 
           {/* Hidden inputs for gallery & camera */}
           <input

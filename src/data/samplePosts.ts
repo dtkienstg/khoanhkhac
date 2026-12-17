@@ -1,6 +1,11 @@
 import { MomentPost, SiteContent } from "../types";
 
-export const HERO_IMAGE_URL = "/src/assets/images/hero_lumina_gallery_1797516420419.jpg";
+const assetPath = (relativePath: string) =>
+  `${import.meta.env.BASE_URL}${relativePath.replace(/^\/+/, "")}`;
+
+export const HERO_IMAGE_URL = assetPath(
+  "src/assets/images/hero_lumina_gallery_1797516420419.jpg"
+);
 
 export const DEFAULT_SITE_CONTENT: SiteContent = {
   brandName: "Lumina",
@@ -30,7 +35,7 @@ export const DEFAULT_SITE_CONTENT: SiteContent = {
 export const SAMPLE_POSTS: MomentPost[] = [
   {
     id: "sample-ca-phe-sang",
-    imageUrl: "/src/assets/images/sample_ca_phe_sang_1797516421117.jpg",
+    imageUrl: assetPath("src/assets/images/sample_ca_phe_sang_1797516421117.jpg"),
     caption:
       "Buổi sáng Sài Gòn bắt đầu chậm rãi bên ly cà phê sữa đá, nơi nắng sớm len qua kẽ lá chạm khẽ lên mặt đá thô mộc.",
     hashtags: ["#caphesang", "#saigon", "#nangsom", "#doithuong"],
@@ -59,7 +64,7 @@ export const SAMPLE_POSTS: MomentPost[] = [
   },
   {
     id: "sample-hoang-hon-song",
-    imageUrl: "/src/assets/images/sample_hoang_hon_song_1797516420027.jpg",
+    imageUrl: assetPath("src/assets/images/sample_hoang_hon_song_1797516420027.jpg"),
     caption:
       "Mặt sông cuối ngày dát một lớp đồng ấm, để lại mọi vội vã phía sau bậc đá ven bờ.",
     hashtags: ["#hoanghon", "#vensong", "#giovang", "#binhyen"],
@@ -88,7 +93,7 @@ export const SAMPLE_POSTS: MomentPost[] = [
   },
   {
     id: "sample-goc-lam-viec",
-    imageUrl: "/src/assets/images/sample_goc_lam_viec_1797516422321.jpg",
+    imageUrl: assetPath("src/assets/images/sample_goc_lam_viec_1797516422321.jpg"),
     caption:
       "Khi phố lên đèn cũng là lúc góc bàn gỗ trở về với sự tĩnh tại: một ngọn đèn đồng, trang sổ mở và tách trà ô long còn ấm.",
     hashtags: ["#goclamviec", "#buoitoi", "#toigian", "#nhatky"],
@@ -110,7 +115,7 @@ export const SAMPLE_POSTS: MomentPost[] = [
   },
   {
     id: "sample-pho-nong",
-    imageUrl: "/src/assets/images/sample_pho_nong_1797516421676.jpg",
+    imageUrl: assetPath("src/assets/images/sample_pho_nong_1797516421676.jpg"),
     caption:
       "Sáng se lạnh không gì thắng nổi một tô phở nghi ngút khói — thứ hạnh phúc giản dị mà người Việt nào cũng thuộc lòng.",
     hashtags: ["#phonong", "#amthucviet", "#sangnayangi", "#huongvi"],

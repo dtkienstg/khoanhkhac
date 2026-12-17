@@ -14,9 +14,9 @@
         },
         "imageUrl": {
           "type": "string",
-          "description": "Firebase Storage download URL or bundled editorial asset path.",
+          "description": "Firebase Storage download URL, bundled asset path, or compact JPEG data URL fallback.",
           "minLength": 1,
-          "maxLength": 2048
+          "maxLength": 650000
         },
         "storagePath": {
           "type": "string",
@@ -152,7 +152,7 @@
         "heroImageUrl": {
           "type": "string",
           "minLength": 1,
-          "maxLength": 2048
+          "maxLength": 650000
         },
         "heroKicker": {
           "type": "string",

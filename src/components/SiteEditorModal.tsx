@@ -8,7 +8,6 @@ import {
   Plus,
   Trash2,
   AlertCircle,
-  Cloud,
 } from "lucide-react";
 import { DEFAULT_SITE_CONTENT } from "../data/samplePosts";
 import { SiteContent, SiteEditorTab } from "../types";
@@ -100,8 +99,9 @@ export const SiteEditorModal: React.FC<SiteEditorModalProps> = ({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!firebaseUid) {
+      onOpenAuth();
       setErrorMsg(
-        "Cần kết nối Google Firebase Cloud trong phần Đăng nhập để lưu nội dung toàn trang lên Firestore."
+        "Vui lòng xác thực tài khoản quản trị Firebase để lưu thay đổi đồng bộ đa thiết bị."
       );
       return;
     }
@@ -217,24 +217,6 @@ export const SiteEditorModal: React.FC<SiteEditorModalProps> = ({
           onSubmit={handleSubmit}
           className="flex-1 overflow-y-auto p-5 sm:p-7 space-y-5 pb-safe"
         >
-          {!firebaseUid && (
-            <div className="border border-[#8A6B49]/50 bg-[#FAF9F6] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-[13px] text-[#1C1B19]">
-              <div className="flex items-start gap-2.5">
-                <Cloud className="w-4 h-4 text-[#8A6B49] shrink-0 mt-0.5" />
-                <span>
-                  Kết nối phiên <strong>Firebase Cloud</strong> để lưu thay đổi toàn trang cho
-                  tất cả người xem.
-                </span>
-              </div>
-              <button
-                type="button"
-                onClick={onOpenAuth}
-                className="min-h-[40px] px-4 bg-[#8A6B49] hover:bg-[#73583B] text-white text-[11px] tracking-[0.14em] uppercase whitespace-nowrap cursor-pointer"
-              >
-                Kết nối ngay
-              </button>
-            </div>
-          )}
 
           {activeTab === "brand" && (
             <div className="space-y-4">

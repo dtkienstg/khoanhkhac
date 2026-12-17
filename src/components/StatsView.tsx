@@ -1,4 +1,4 @@
-import React, { useMemo } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { Hash, Pencil } from "lucide-react";
 import {
   CaptionStyle,
@@ -7,6 +7,35 @@ import {
   SiteContent,
   SiteEditorTab,
 } from "../types";
+
+function useCountUp(target: number, duration = 680): number {
+  const [value, setValue] = useState(target);
+
+  useEffect(() => {
+    const reduced = window.matchMedia(
+      "(prefers-reduced-motion: reduce)"
+    ).matches;
+    if (reduced || target <= 0) {
+      setValue(target);
+      return;
+    }
+
+    let frame = 0;
+    const start = performance.now();
+    const tick = (now: number) => {
+      const progress = Math.min(1, (now - start) / duration);
+      const eased = 1 - Math.pow(1 - progress, 3);
+      setValue(Math.round(target * eased));
+      if (progress < 1) {
+        frame = requestAnimationFrame(tick);
+      }
+    };
+    frame = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(frame);
+  }, [target, duration]);
+
+  return value;
+}
 
 interface StatsViewProps {
   posts: MomentPost[];
@@ -37,6 +66,13 @@ export const StatsView: React.FC<StatsViewProps> = ({
   onFilterByHashtag,
   onFilterByStyle,
 }) => {
+  const [barsReady, setBarsReady] = useState(false);
+
+  useEffect(() => {
+    const id = requestAnimationFrame(() => setBarsReady(true));
+    return () => cancelAnimationFrame(id);
+  }, []);
+
   const stats = useMemo(() => {
     const totalMoments = posts.length;
     const uniqueDays = new Set(
@@ -84,25 +120,30 @@ export const StatsView: React.FC<StatsViewProps> = ({
     };
   }, [posts]);
 
+  const animatedMoments = useCountUp(stats.totalMoments);
+  const animatedDays = useCountUp(stats.uniqueDays);
+  const animatedLikes = useCountUp(stats.totalLikes);
+  const animatedSaved = useCountUp(stats.totalSaved);
+
   const kpiCards = [
     {
       label: "Tổng số khoảnh khắc",
-      value: stats.totalMoments,
+      value: animatedMoments,
       unit: "bức ảnh",
     },
     {
       label: "Số ngày ghi dấu",
-      value: stats.uniqueDays,
+      value: animatedDays,
       unit: "ngày lưu giữ",
     },
     {
       label: "Tổng lượt thích",
-      value: stats.totalLikes,
+      value: animatedLikes,
       unit: "yêu thích",
     },
     {
       label: "Số bài đã lưu",
-      value: stats.totalSaved,
+      value: animatedSaved,
       unit: "trong bộ sưu tập",
     },
   ];
@@ -137,7 +178,7 @@ export const StatsView: React.FC<StatsViewProps> = ({
         {kpiCards.map((kpi) => (
           <div
             key={kpi.label}
-            className="bg-white border border-[#E2DDD5] p-5 sm:p-7 flex flex-col justify-between gap-4"
+            className="bg-white border border-[#E2DDD5] hover:border-[#8A6B49] p-5 sm:p-7 flex flex-col justify-between gap-4 transition-all duration-300 hover:-translate-y-0.5"
           >
             <span className="text-[10px] tracking-[0.16em] uppercase text-[#8C8275]">
               {kpi.label}
@@ -171,29 +212,34 @@ export const StatsView: React.FC<StatsViewProps> = ({
           </div>
 
           <div className="space-y-4">
-            {stats.styleCounts.map((item) => (
-              <button
-                key={item.style}
-                type="button"
-                onClick={() => onFilterByStyle(item.style)}
-                className="w-full text-left group cursor-pointer py-1.5"
-              >
-                <div className="flex items-center justify-between text-[13px] mb-2">
-                  <span className="font-medium text-[#1C1B19] group-hover:text-[#8A6B49] transition-colors">
-                    {item.style}
-                  </span>
-                  <span className="text-[#8C8275] tabular-nums">
-                    {item.count} bài · {item.pct}%
-                  </span>
-                </div>
-                <div className="w-full h-3 bg-[#F5F3EF] border border-[#E2DDD5] overflow-hidden">
-                  <div
-                    className="h-full bg-[#8A6B49] transition-all duration-500"
-                    style={{ width: `${Math.max(item.pct, item.count > 0 ? 4 : 0)}%` }}
-                  />
-                </div>
-              </button>
-            ))}
+            {stats.styleCounts.map((item) => {
+              const targetScale = barsReady
+                ? Math.max(item.pct, item.count > 0 ? 4 : 0) / 100
+                : 0;
+              return (
+                <button
+                  key={item.style}
+                  type="button"
+                  onClick={() => onFilterByStyle(item.style)}
+                  className="w-full text-left group cursor-pointer py-1.5"
+                >
+                  <div className="flex items-center justify-between text-[13px] mb-2">
+                    <span className="font-medium text-[#1C1B19] group-hover:text-[#8A6B49] transition-colors">
+                      {item.style}
+                    </span>
+                    <span className="text-[#8C8275] tabular-nums">
+                      {item.count} bài · {item.pct}%
+                    </span>
+                  </div>
+                  <div className="w-full h-3 bg-[#F5F3EF] border border-[#E2DDD5] overflow-hidden">
+                    <div
+                      className="w-full h-full bg-[#8A6B49] origin-left transition-transform duration-700 ease-out"
+                      style={{ transform: `scaleX(${targetScale})` }}
+                    />
+                  </div>
+                </button>
+              );
+            })}
           </div>
         </div>
 

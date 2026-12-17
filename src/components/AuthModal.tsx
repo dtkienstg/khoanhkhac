@@ -7,16 +7,24 @@ import {
   Loader2,
   CheckCircle2,
   KeyRound,
+  ExternalLink,
 } from "lucide-react";
 import {
   EmailAuthProvider,
   linkWithCredential,
+  sendEmailVerification,
   signInWithEmailAndPassword,
   signInWithPopup,
+  signInWithRedirect,
   signOut,
   User,
 } from "firebase/auth";
-import { ADMIN_EMAIL, auth, googleProvider } from "../firebase";
+import {
+  ADMIN_EMAIL,
+  auth,
+  FIREBASE_PROJECT_ID,
+  googleProvider,
+} from "../firebase";
 
 interface AuthModalProps {
   isOpen: boolean;
@@ -26,6 +34,24 @@ interface AuthModalProps {
   onClose: () => void;
   onAdminAuthenticated: (token: string, username: string) => void;
   onLogout: () => void;
+}
+
+interface FirebaseEmailLoginResult {
+  ok: boolean;
+  code?: string;
+  needsVerification?: boolean;
+  errorMessage?: string;
+}
+
+function getFirebaseErrorCode(err: unknown): string {
+  if (typeof err === "object" && err !== null && "code" in err) {
+    const code = (err as { code?: unknown }).code;
+    if (typeof code === "string") return code;
+  }
+  const msg = err instanceof Error ? err.message : String(err || "");
+  if (msg.includes("PASSWORD_LOGIN_DISABLED")) return "auth/operation-not-allowed";
+  const match = /\((auth\/[a-z0-9-]+)\)/i.exec(msg);
+  return match ? match[1] : "";
 }
 
 export const AuthModal: React.FC<AuthModalProps> = ({
@@ -45,6 +71,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [confirmPassword, setConfirmPassword] = useState("");
 
   const [linkPassword, setLinkPassword] = useState("");
+  const [linkConfirmPassword, setLinkConfirmPassword] = useState("");
   const [linkNotice, setLinkNotice] = useState("");
   const [isLinkingPassword, setIsLinkingPassword] = useState(false);
 
@@ -52,11 +79,16 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isGoogleLoading, setIsGoogleLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
+  const [showConsoleProvidersHelp, setShowConsoleProvidersHelp] = useState(false);
+  const [unauthorizedHost, setUnauthorizedHost] = useState("");
 
   const isFirebaseAdmin =
     Boolean(firebaseUser?.emailVerified) &&
     firebaseUser?.email === ADMIN_EMAIL;
   const isAuthenticated = Boolean(adminToken) || isFirebaseAdmin;
+
+  const providersConsoleUrl = `https://console.firebase.google.com/project/${FIREBASE_PROJECT_ID}/authentication/providers`;
+  const authSettingsConsoleUrl = `https://console.firebase.google.com/project/${FIREBASE_PROJECT_ID}/authentication/settings`;
 
   useEffect(() => {
     if (!isOpen) return;
@@ -71,6 +103,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     setPassword("");
     setConfirmPassword("");
     setLinkPassword("");
+    setLinkConfirmPassword("");
+    setShowConsoleProvidersHelp(false);
+    setUnauthorizedHost("");
     setIsLoadingStatus(true);
 
     fetch("/api/auth/status", {
@@ -79,7 +114,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       .then(async (res) => {
         const ct = res.headers.get("content-type") || "";
         if (!res.ok || !ct.includes("application/json")) {
-          throw new Error("static-host");
+          throw new Error("no-api-server");
         }
         return res.json();
       })
@@ -96,7 +131,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         }
       )
       .catch(() => {
-        // Static hosting (e.g. GitHub Pages): authenticate directly via Firebase
+        // Static hosting or standalone deployment: authenticate directly via Firebase Auth
         setServerAvailable(false);
         setRequiresSetup(false);
       })
@@ -113,25 +148,103 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const tryFirebaseEmailLogin = async (
     loginInput: string,
     pass: string
-  ): Promise<boolean> => {
-    const targetEmail = loginInput.includes("@")
-      ? loginInput.trim()
-      : ADMIN_EMAIL;
+  ): Promise<FirebaseEmailLoginResult> => {
+    const trimmed = loginInput.trim();
+    const lower = trimmed.toLowerCase();
+    const isAdminAlias =
+      lower === "admin" ||
+      lower === expectedUsername.toLowerCase() ||
+      lower === ADMIN_EMAIL.toLowerCase();
+
+    if (!isAdminAlias) {
+      return {
+        ok: false,
+        code: "auth/not-admin-username",
+        errorMessage: `Tài khoản "${trimmed}" không phải quản trị viên. Hãy nhập "admin" hoặc "${ADMIN_EMAIL}".`,
+      };
+    }
+
     try {
-      const cred = await signInWithEmailAndPassword(auth, targetEmail, pass);
+      const cred = await signInWithEmailAndPassword(auth, ADMIN_EMAIL, pass);
       if (cred.user.email !== ADMIN_EMAIL) {
         await signOut(auth);
-        return false;
+        return {
+          ok: false,
+          code: "auth/unauthorized-email",
+          errorMessage: "Tài khoản này không có quyền quản trị.",
+        };
       }
-      return true;
-    } catch {
-      return false;
+
+      if (!cred.user.emailVerified) {
+        try {
+          await sendEmailVerification(cred.user);
+        } catch {
+          // Ignore rate limit if verification email was already sent recently
+        }
+        await signOut(auth);
+        return {
+          ok: false,
+          needsVerification: true,
+          code: "auth/email-not-verified",
+          errorMessage: `Đã gửi email xác minh đến ${ADMIN_EMAIL}. Hãy bấm vào liên kết trong hộp thư Gmail một lần rồi đăng nhập lại (hoặc đăng nhập nhanh bằng Google ngay phía trên).`,
+        };
+      }
+
+      return { ok: true };
+    } catch (err: unknown) {
+      const code = getFirebaseErrorCode(err);
+      if (code === "auth/operation-not-allowed") {
+        return {
+          ok: false,
+          code,
+          errorMessage:
+            "Đăng nhập bằng mật khẩu chưa được bật trong Firebase Authentication của dự án. Hãy bấm 'Đăng nhập nhanh Admin (Google)' ở trên, hoặc bật Email/Password 1 lần trong Firebase Console.",
+        };
+      }
+      if (
+        code === "auth/invalid-credential" ||
+        code === "auth/wrong-password" ||
+        code === "auth/user-not-found"
+      ) {
+        return {
+          ok: false,
+          code,
+          errorMessage:
+            "Mật khẩu chưa đúng hoặc tài khoản Admin chưa được liên kết mật khẩu trên Firebase. Hãy đăng nhập nhanh bằng Google ở trên rồi liên kết mật khẩu 1 lần để dùng tài khoản admin trên mọi thiết bị.",
+        };
+      }
+      if (code === "auth/too-many-requests") {
+        return {
+          ok: false,
+          code,
+          errorMessage:
+            "Bạn đã thử quá nhiều lần. Vui lòng đợi ít phút hoặc dùng nút Đăng nhập bằng Google ở trên.",
+        };
+      }
+      if (code === "auth/network-request-failed") {
+        return {
+          ok: false,
+          code,
+          errorMessage:
+            "Không thể kết nối máy chủ Firebase. Vui lòng kiểm tra kết nối mạng và thử lại.",
+        };
+      }
+      return {
+        ok: false,
+        code,
+        errorMessage:
+          err instanceof Error
+            ? err.message
+            : "Không thể đăng nhập bằng mật khẩu lúc này.",
+      };
     }
   };
 
   const handleSubmitCredentials = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMessage("");
+    setShowConsoleProvidersHelp(false);
+    setUnauthorizedHost("");
 
     if (requiresSetup) {
       if (password.length < 6) {
@@ -171,27 +284,37 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           if (data.requiresSetup) {
             setRequiresSetup(true);
           }
-          // Try Firebase email/password fallback in case user configured it in Firebase Console
-          const fbOk = await tryFirebaseEmailLogin(username, password);
-          if (!fbOk) {
-            throw new Error(data.error || "Tên đăng nhập hoặc mật khẩu chưa đúng.");
+          const fbRes = await tryFirebaseEmailLogin(username, password);
+          if (!fbRes.ok) {
+            if (fbRes.code === "auth/operation-not-allowed") {
+              setShowConsoleProvidersHelp(true);
+            }
+            throw new Error(
+              data.error ||
+                fbRes.errorMessage ||
+                "Tên đăng nhập hoặc mật khẩu chưa đúng."
+            );
           }
         } else {
           loggedServerToken = data.token;
           loggedServerUser = data.username || expectedUsername;
         }
       } else {
-        // Static hosting mode (GitHub Pages): sign in via Firebase Email/Password
-        const fbOk = await tryFirebaseEmailLogin(username, password);
-        if (!fbOk) {
+        // Standalone / cross-device static mode: authenticate directly via Firebase Auth
+        const fbRes = await tryFirebaseEmailLogin(username, password);
+        if (!fbRes.ok) {
+          if (fbRes.code === "auth/operation-not-allowed") {
+            setShowConsoleProvidersHelp(true);
+          }
           throw new Error(
-            "Trên GitHub Pages tĩnh, hãy nhấn nút 'Đăng nhập bằng Google' bên dưới hoặc bật Email/Mật khẩu trong Firebase Console."
+            fbRes.errorMessage ||
+              "Không thể đăng nhập bằng tài khoản admin lúc này."
           );
         }
       }
 
-      // Silently also sign into Firebase Auth if Email/Password matches in Firebase Console
-      if (!isFirebaseAdmin) {
+      // Silently also sign into Firebase Auth when server login succeeded
+      if (loggedServerToken && !isFirebaseAdmin) {
         await tryFirebaseEmailLogin(username, password);
       }
 
@@ -212,10 +335,17 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     }
   };
 
-  const handleGoogleAdminSignIn = async () => {
+  const handleGoogleAdminSignIn = async (forceRedirect = false) => {
     setErrorMessage("");
+    setShowConsoleProvidersHelp(false);
+    setUnauthorizedHost("");
     setIsGoogleLoading(true);
     try {
+      if (forceRedirect) {
+        await signInWithRedirect(auth, googleProvider);
+        return;
+      }
+
       const cred = await signInWithPopup(auth, googleProvider);
       if (cred.user.email !== ADMIN_EMAIL) {
         await signOut(auth);
@@ -226,11 +356,41 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       }
       onClose();
     } catch (err: unknown) {
-      setErrorMessage(
-        err instanceof Error
-          ? err.message
-          : "Không thể đăng nhập bằng Google Firebase."
-      );
+      const code = getFirebaseErrorCode(err);
+      if (
+        code === "auth/popup-blocked" ||
+        code === "auth/operation-not-supported-in-this-environment"
+      ) {
+        try {
+          await signInWithRedirect(auth, googleProvider);
+          return;
+        } catch (redirectErr: unknown) {
+          setErrorMessage(
+            redirectErr instanceof Error
+              ? redirectErr.message
+              : "Trình duyệt chặn cửa sổ đăng nhập Google."
+          );
+        }
+      } else if (code === "auth/unauthorized-domain") {
+        const host = window.location.hostname;
+        setUnauthorizedHost(host);
+        setErrorMessage(
+          `Tên miền "${host}" chưa được cấp phép đăng nhập Google trong Firebase Console.`
+        );
+      } else if (
+        code === "auth/popup-closed-by-user" ||
+        code === "auth/cancelled-popup-request"
+      ) {
+        setErrorMessage(
+          "Cửa sổ đăng nhập Google đã đóng. Nếu dùng điện thoại, hãy thử 'Chuyển hướng Google' bên dưới."
+        );
+      } else {
+        setErrorMessage(
+          err instanceof Error
+            ? err.message
+            : "Không thể đăng nhập bằng Google Firebase."
+        );
+      }
     } finally {
       setIsGoogleLoading(false);
     }
@@ -242,26 +402,41 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       setErrorMessage("Mật khẩu liên kết cần tối thiểu 6 ký tự.");
       return;
     }
+    if (linkPassword !== linkConfirmPassword) {
+      setErrorMessage("Xác nhận mật khẩu liên kết chưa khớp.");
+      return;
+    }
     setErrorMessage("");
     setLinkNotice("");
+    setShowConsoleProvidersHelp(false);
     setIsLinkingPassword(true);
     try {
       const credential = EmailAuthProvider.credential(ADMIN_EMAIL, linkPassword);
       await linkWithCredential(firebaseUser, credential);
       setLinkPassword("");
+      setLinkConfirmPassword("");
       setLinkNotice(
-        "Đã liên kết mật khẩu! Từ nay bạn có thể đăng nhập bằng mật khẩu trực tiếp trên mọi thiết bị."
+        "Đã liên kết mật khẩu thành công! Từ nay bạn có thể đăng nhập bằng tài khoản admin + mật khẩu này trên mọi thiết bị."
       );
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : "";
-      if (msg.includes("auth/operation-not-allowed")) {
+      const code = getFirebaseErrorCode(err);
+      if (code === "auth/operation-not-allowed") {
+        setShowConsoleProvidersHelp(true);
         setErrorMessage(
-          "Hãy bật nhà cung cấp Email/Password trong Firebase Console > Authentication > Sign-in method để dùng tính năng đăng nhập không cần Google popup."
+          "Cần bật nhà cung cấp Email/Password trong Firebase Console (1 lần) trước khi liên kết mật khẩu."
         );
-      } else if (msg.includes("auth/provider-already-linked")) {
-        setLinkNotice("Tài khoản đã được liên kết mật khẩu trước đó.");
+      } else if (code === "auth/provider-already-linked") {
+        setLinkNotice(
+          "Tài khoản Admin đã được liên kết mật khẩu trước đó. Bạn có thể dùng tài khoản admin + mật khẩu trên mọi thiết bị."
+        );
+      } else if (code === "auth/requires-recent-login") {
+        setErrorMessage(
+          "Vì lý do bảo mật, hãy đăng xuất rồi đăng nhập lại bằng Google trước khi liên kết mật khẩu."
+        );
       } else {
-        setErrorMessage(msg || "Không thể liên kết mật khẩu.");
+        setErrorMessage(
+          err instanceof Error ? err.message : "Không thể liên kết mật khẩu."
+        );
       }
     } finally {
       setIsLinkingPassword(false);
@@ -330,7 +505,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               {!isFirebaseAdmin ? (
                 <button
                   type="button"
-                  onClick={handleGoogleAdminSignIn}
+                  onClick={() => handleGoogleAdminSignIn(false)}
                   disabled={isGoogleLoading}
                   className="w-full min-h-[44px] px-4 bg-[#8A6B49] hover:bg-[#73583B] disabled:opacity-50 text-white text-[11px] font-medium tracking-[0.16em] uppercase inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
                 >
@@ -348,40 +523,70 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 >
                   <div className="flex items-center gap-2 text-[12px] font-medium text-[#1C1B19]">
                     <KeyRound className="w-4 h-4 text-[#8A6B49]" />
-                    <span>Liên kết mật khẩu đăng nhập nhanh (tùy chọn)</span>
+                    <span>Liên kết mật khẩu đăng nhập “admin” đa thiết bị</span>
                   </div>
                   <p className="text-[12px] text-[#8C8275] leading-relaxed">
-                    Sau khi bật Email/Password trong Firebase Console, liên kết mật khẩu
-                    một lần để các thiết bị khác đăng nhập bằng{" "}
-                    <strong className="text-[#1C1B19]">admin</strong> mà không cần
-                    popup Google.
+                    Đặt mật khẩu cho tài khoản{" "}
+                    <strong className="text-[#1C1B19]">admin</strong> trên Firebase để
+                    đăng nhập trực tiếp từ điện thoại hoặc máy tính khác mà không cần
+                    cửa sổ Google.
                   </p>
-                  <div className="flex gap-2">
+                  <div className="space-y-2">
                     <input
                       type="password"
+                      autoComplete="new-password"
                       value={linkPassword}
                       onChange={(e) => setLinkPassword(e.target.value)}
-                      placeholder="Nhập mật khẩu liên kết..."
-                      className="flex-1 min-w-0 min-h-[44px] px-3 border border-[#E2DDD5] bg-[#FAF9F6] text-[16px] sm:text-[13px] text-[#1C1B19] focus:outline-none focus:border-[#8A6B49]"
+                      placeholder="Nhập mật khẩu quản trị (tối thiểu 6 ký tự)..."
+                      className="w-full min-h-[44px] px-3 border border-[#E2DDD5] bg-[#FAF9F6] text-[16px] sm:text-[13px] text-[#1C1B19] focus:outline-none focus:border-[#8A6B49]"
                     />
-                    <button
-                      type="submit"
-                      disabled={isLinkingPassword || linkPassword.length < 6}
-                      className="min-h-[42px] px-4 bg-[#1C1B19] hover:bg-[#8A6B49] disabled:opacity-40 text-white text-[10px] tracking-[0.14em] uppercase whitespace-nowrap cursor-pointer"
-                    >
-                      {isLinkingPassword ? "Đang lưu..." : "Liên kết"}
-                    </button>
+                    <div className="flex gap-2">
+                      <input
+                        type="password"
+                        autoComplete="new-password"
+                        value={linkConfirmPassword}
+                        onChange={(e) => setLinkConfirmPassword(e.target.value)}
+                        placeholder="Nhập lại mật khẩu..."
+                        className="flex-1 min-w-0 min-h-[44px] px-3 border border-[#E2DDD5] bg-[#FAF9F6] text-[16px] sm:text-[13px] text-[#1C1B19] focus:outline-none focus:border-[#8A6B49]"
+                      />
+                      <button
+                        type="submit"
+                        disabled={
+                          isLinkingPassword ||
+                          linkPassword.length < 6 ||
+                          linkConfirmPassword.length < 6
+                        }
+                        className="min-h-[44px] px-4 bg-[#1C1B19] hover:bg-[#8A6B49] disabled:opacity-40 text-white text-[10px] tracking-[0.14em] uppercase whitespace-nowrap cursor-pointer"
+                      >
+                        {isLinkingPassword ? "Đang lưu..." : "Lưu mật khẩu"}
+                      </button>
+                    </div>
                   </div>
                   {linkNotice && (
-                    <p className="text-[12px] text-[#8A6B49]">{linkNotice}</p>
+                    <p className="text-[12px] text-[#8A6B49] leading-relaxed">
+                      {linkNotice}
+                    </p>
                   )}
                 </form>
               )}
 
               {errorMessage && (
-                <div className="border border-[#8B2E2E]/40 bg-[#FAF9F6] p-3 flex items-start gap-2 text-[12px] text-[#8B2E2E]">
-                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-                  <span>{errorMessage}</span>
+                <div className="border border-[#8B2E2E]/40 bg-[#FAF9F6] p-3 space-y-2 text-[12px] text-[#8B2E2E]">
+                  <div className="flex items-start gap-2">
+                    <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                    <span>{errorMessage}</span>
+                  </div>
+                  {showConsoleProvidersHelp && (
+                    <a
+                      href={providersConsoleUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[#8A6B49] hover:text-[#1C1B19] underline underline-offset-4"
+                    >
+                      <span>Mở Firebase Console để bật Email/Password (1 lần)</span>
+                      <ExternalLink className="w-3.5 h-3.5" />
+                    </a>
+                  )}
                 </div>
               )}
 
@@ -404,11 +609,11 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             </div>
           ) : (
             <div className="space-y-5">
-              {/* Primary 1-Click Google Firebase Auth (works everywhere, persists across reloads & GitHub Pages) */}
-              <div className="space-y-2.5">
+              {/* Primary 1-Click Google Firebase Auth (works across devices & browsers) */}
+              <div className="space-y-2">
                 <button
                   type="button"
-                  onClick={handleGoogleAdminSignIn}
+                  onClick={() => handleGoogleAdminSignIn(false)}
                   disabled={isGoogleLoading}
                   className="w-full min-h-[46px] px-5 bg-[#8A6B49] hover:bg-[#73583B] disabled:opacity-50 text-white text-[11px] font-medium tracking-[0.16em] uppercase inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
                 >
@@ -419,15 +624,25 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                   )}
                   <span>Đăng nhập nhanh Admin (Google)</span>
                 </button>
-                <p className="text-[11px] text-[#8C8275] text-center">
-                  Tự động ghi nhớ phiên và đồng bộ trực tiếp qua Firebase trên mọi thiết bị.
-                </p>
+                <div className="flex flex-col items-center gap-1 text-center">
+                  <p className="text-[11px] text-[#8C8275]">
+                    Tự động ghi nhớ phiên và đồng bộ trực tiếp qua Firebase trên mọi thiết bị.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => handleGoogleAdminSignIn(true)}
+                    disabled={isGoogleLoading}
+                    className="text-[11px] text-[#8A6B49] hover:text-[#1C1B19] underline underline-offset-4 cursor-pointer py-1"
+                  >
+                    Dùng chuyển hướng Google (nếu điện thoại chặn popup)
+                  </button>
+                </div>
               </div>
 
               <div className="relative flex items-center justify-center">
                 <div className="border-t border-[#E2DDD5] w-full" />
                 <span className="bg-white px-3 text-[10px] tracking-[0.16em] uppercase text-[#8C8275] shrink-0">
-                  Hoặc dùng mật khẩu
+                  Hoặc dùng tài khoản admin
                 </span>
                 <div className="border-t border-[#E2DDD5] w-full" />
               </div>
@@ -447,6 +662,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                     value={username}
                     onChange={(e) => setUsername(e.target.value)}
                     required
+                    placeholder="admin"
                     className="w-full min-h-[44px] px-3.5 border border-[#E2DDD5] bg-[#FAF9F6] text-[16px] sm:text-[14px] text-[#1C1B19] focus:outline-none focus:border-[#8A6B49]"
                   />
                 </div>
@@ -494,9 +710,46 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 )}
 
                 {errorMessage && (
-                  <div className="border border-[#8B2E2E]/40 bg-[#FAF9F6] p-3 flex items-start gap-2 text-[12px] text-[#8B2E2E]">
-                    <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-                    <span>{errorMessage}</span>
+                  <div className="border border-[#8B2E2E]/40 bg-[#FAF9F6] p-3.5 space-y-2 text-[12px] text-[#8B2E2E]">
+                    <div className="flex items-start gap-2">
+                      <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                      <span className="leading-relaxed">{errorMessage}</span>
+                    </div>
+
+                    {showConsoleProvidersHelp && (
+                      <div className="pt-1 flex flex-wrap gap-2">
+                        <a
+                          href={providersConsoleUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="min-h-[36px] px-3 border border-[#8A6B49] bg-white text-[#8A6B49] hover:bg-[#8A6B49] hover:text-white text-[11px] font-medium inline-flex items-center gap-1.5 transition-colors"
+                        >
+                          <span>Bật Email/Password trên Firebase</span>
+                          <ExternalLink className="w-3.5 h-3.5" />
+                        </a>
+                      </div>
+                    )}
+
+                    {unauthorizedHost && (
+                      <div className="pt-1 space-y-1.5 text-[11px] text-[#1C1B19]">
+                        <p>
+                          Vào Firebase Console → Authentication → Settings →{" "}
+                          <strong>Authorized domains</strong> và thêm tên miền:{" "}
+                          <code className="bg-white border border-[#E2DDD5] px-1.5 py-0.5">
+                            {unauthorizedHost}
+                          </code>
+                        </p>
+                        <a
+                          href={authSettingsConsoleUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 text-[#8A6B49] hover:text-[#1C1B19] underline underline-offset-4 font-medium"
+                        >
+                          <span>Mở Firebase Auth Settings</span>
+                          <ExternalLink className="w-3.5 h-3.5" />
+                        </a>
+                      </div>
+                    )}
                   </div>
                 )}
 

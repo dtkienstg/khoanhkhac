@@ -40,8 +40,10 @@ setPersistence(auth, browserLocalPersistence).catch(() => {
   // Ignore persistence fallback in restricted iframes
 });
 export const googleProvider = new GoogleAuthProvider();
+googleProvider.setCustomParameters({ prompt: "select_account" });
 export const storage = getStorage(app);
 
+export const FIREBASE_PROJECT_ID = firebaseConfig.projectId;
 export const ADMIN_EMAIL = "kienm3525002@gstudent.ctu.edu.vn";
 
 export enum OperationType {

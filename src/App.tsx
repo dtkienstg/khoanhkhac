@@ -14,7 +14,12 @@ import {
   Palette,
   SlidersHorizontal,
 } from "lucide-react";
-import { onAuthStateChanged, signOut, User } from "firebase/auth";
+import {
+  getRedirectResult,
+  onAuthStateChanged,
+  signOut,
+  User,
+} from "firebase/auth";
 import { ADMIN_EMAIL, auth } from "./firebase";
 import { DEFAULT_SITE_CONTENT, SAMPLE_POSTS } from "./data/samplePosts";
 import {
@@ -177,8 +182,31 @@ export default function App() {
     document.title = `${siteContent.brandName} — ${siteContent.footerTagline}`;
   }, [siteContent.brandName, siteContent.footerTagline]);
 
-  // Subscribe to Firebase Auth state
+  // Subscribe to Firebase Auth state & handle redirect login results (mobile/external devices)
   useEffect(() => {
+    getRedirectResult(auth)
+      .then(async (result) => {
+        if (!result?.user) return;
+        if (result.user.email !== ADMIN_EMAIL) {
+          const emailLabel = result.user.email || "khác";
+          await signOut(auth);
+          showToast(
+            `Tài khoản Google (${emailLabel}) không có quyền quản trị (${ADMIN_EMAIL}).`
+          );
+          return;
+        }
+        setIsEditMode(true);
+        showToast("Đã đăng nhập quyền Admin bằng tài khoản Google.");
+      })
+      .catch((err: unknown) => {
+        const msg = err instanceof Error ? err.message : "";
+        if (msg.includes("auth/unauthorized-domain")) {
+          showToast(
+            `Tên miền ${window.location.hostname} chưa được thêm vào Authorized domains trong Firebase.`
+          );
+        }
+      });
+
     const unsubscribe = onAuthStateChanged(auth, (user) => {
       setFirebaseUser(user);
       setAuthReady(true);

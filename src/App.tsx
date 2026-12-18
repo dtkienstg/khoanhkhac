@@ -74,6 +74,9 @@ const MOOD_FILTERS: ("Tất cả" | CaptionStyle)[] = [
 
 const SAVED_IDS_KEY = "lumina_saved_ids_v1";
 const LIKED_IDS_KEY = "lumina_liked_ids_v1";
+const LOCAL_ADMIN_POSTS_KEY = "lumina_local_admin_posts_v1";
+const LOCAL_DELETED_IDS_KEY = "lumina_local_deleted_ids_v1";
+const LOCAL_SITE_CONTENT_KEY = "lumina_local_site_content_v1";
 
 function loadIdSet(key: string, defaultIds: string[] = []): Set<string> {
   try {
@@ -94,6 +97,25 @@ function saveIdSet(key: string, set: Set<string>) {
   }
 }
 
+function loadLocalJson<T>(key: string, fallback: T): T {
+  try {
+    const raw = window.localStorage.getItem(key);
+    if (!raw) return fallback;
+    return JSON.parse(raw) as T;
+  } catch {
+    return fallback;
+  }
+}
+
+function saveLocalJson<T>(key: string, value: T): boolean {
+  try {
+    window.localStorage.setItem(key, JSON.stringify(value));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export default function App() {
   const feedSectionRef = useRef<HTMLDivElement>(null);
 
@@ -111,8 +133,17 @@ export default function App() {
   const [isSiteEditorOpen, setIsSiteEditorOpen] = useState(false);
   const [siteEditorTab, setSiteEditorTab] = useState<SiteEditorTab>("hero");
 
-  // Cloud moments + local bookmark/like sets
+  // Cloud moments + local admin overrides + bookmark/like sets
   const [cloudMoments, setCloudMoments] = useState<MomentPost[]>([]);
+  const [localAdminPosts, setLocalAdminPosts] = useState<MomentPost[]>(() =>
+    loadLocalJson<MomentPost[]>(LOCAL_ADMIN_POSTS_KEY, [])
+  );
+  const [localDeletedIds, setLocalDeletedIds] = useState<Set<string>>(() =>
+    loadIdSet(LOCAL_DELETED_IDS_KEY, [])
+  );
+  const [localSiteContent, setLocalSiteContent] = useState<SiteContent | null>(
+    () => loadLocalJson<SiteContent | null>(LOCAL_SITE_CONTENT_KEY, null)
+  );
   const [isLoadingMoments, setIsLoadingMoments] = useState(true);
   const [firestoreError, setFirestoreError] = useState<string>("");
   const [savedIds, setSavedIds] = useState<Set<string>>(() =>
@@ -177,10 +208,12 @@ export default function App() {
     }, 3400);
   };
 
+  const effectiveSiteContent = localSiteContent ?? siteContent;
+
   // Update browser document title dynamically if brandName changes
   useEffect(() => {
-    document.title = `${siteContent.brandName} — ${siteContent.footerTagline}`;
-  }, [siteContent.brandName, siteContent.footerTagline]);
+    document.title = `${effectiveSiteContent.brandName} — ${effectiveSiteContent.footerTagline}`;
+  }, [effectiveSiteContent.brandName, effectiveSiteContent.footerTagline]);
 
   // Subscribe to Firebase Auth state & handle redirect login results (mobile/external devices)
   useEffect(() => {
@@ -252,14 +285,32 @@ export default function App() {
     };
   }, [authReady, isFirebaseAdmin]);
 
-  // Merge cloud moments (or local sample preview when cloud is empty)
+  // Merge cloud moments (or local sample preview) + local admin overrides/creations
   const posts: MomentPost[] = useMemo(() => {
     const baseList =
       cloudMoments.length > 0
         ? cloudMoments
         : SAMPLE_POSTS.map((p) => ({ ...p, isLocalSample: true }));
 
-    return baseList.map((post) => {
+    const localOverrideMap = new Map<string, MomentPost>();
+    const localAdditions: MomentPost[] = [];
+    for (const lp of localAdminPosts) {
+      if (localDeletedIds.has(lp.id)) continue;
+      if (baseList.some((bp) => bp.id === lp.id)) {
+        localOverrideMap.set(lp.id, lp);
+      } else {
+        localAdditions.push(lp);
+      }
+    }
+
+    const merged = [
+      ...localAdditions,
+      ...baseList
+        .filter((bp) => !localDeletedIds.has(bp.id))
+        .map((bp) => localOverrideMap.get(bp.id) ?? bp),
+    ];
+
+    return merged.map((post) => {
       const liked = likedIds.has(post.id);
       const baseLikedInSample =
         post.isLocalSample && post.id === "sample-hoang-hon-song";
@@ -282,7 +333,7 @@ export default function App() {
         likes: adjustedLikes,
       };
     });
-  }, [cloudMoments, savedIds, likedIds]);
+  }, [cloudMoments, localAdminPosts, localDeletedIds, savedIds, likedIds]);
 
   // Track scroll progress, sticky elevation, and scroll-to-top visibility
   useEffect(() => {
@@ -363,40 +414,94 @@ export default function App() {
     });
   };
 
+  const handleLocalCreateMoment = (createdPost: MomentPost) => {
+    setLocalAdminPosts((prev) => {
+      const next = [createdPost, ...prev.filter((p) => p.id !== createdPost.id)];
+      saveLocalJson(LOCAL_ADMIN_POSTS_KEY, next);
+      return next;
+    });
+  };
+
   const handleAddComment = async (
     id: string,
     author: string,
     content: string
   ): Promise<CommentItem | null> => {
     if (!isAdmin) return null;
-    if (!isFirebaseAdmin || !firebaseUser?.uid) {
-      setIsAuthOpen(true);
-      showToast("Vui lòng xác thực tài khoản quản trị Firebase để lưu ghi chú.");
-      return null;
+    const target = posts.find((p) => p.id === id);
+    if (
+      isFirebaseAdmin &&
+      firebaseUser?.uid &&
+      target &&
+      !target.isLocalSample &&
+      !target.isLocalOnly
+    ) {
+      try {
+        const created = await addCommentToMomentInFirestore(
+          id,
+          author,
+          content,
+          firebaseUser.uid
+        );
+        showToast("Đã lưu ghi chú lên Firestore.");
+        return created;
+      } catch (err: unknown) {
+        showToast(err instanceof Error ? err.message : "Không thể lưu ghi chú.");
+        return null;
+      }
     }
-    try {
-      const created = await addCommentToMomentInFirestore(
-        id,
-        author,
-        content,
-        firebaseUser.uid
-      );
-      showToast("Đã lưu ghi chú lên Firestore.");
-      return created;
-    } catch (err: unknown) {
-      showToast(err instanceof Error ? err.message : "Không thể lưu ghi chú.");
-      return null;
+
+    const localComment: CommentItem = {
+      id: `cmt_${Date.now()}`,
+      author: author.trim() || "Admin",
+      content: content.trim(),
+      createdAt: new Date().toISOString(),
+    };
+    if (target) {
+      const updatedPost: MomentPost = {
+        ...target,
+        comments: [...target.comments, localComment],
+      };
+      setLocalAdminPosts((prev) => {
+        const next = [updatedPost, ...prev.filter((p) => p.id !== id)];
+        saveLocalJson(LOCAL_ADMIN_POSTS_KEY, next);
+        return next;
+      });
     }
+    showToast("Đã lưu ghi chú.");
+    return localComment;
   };
 
   const handleDeleteComment = async (postId: string, commentId: string) => {
-    if (!isAdmin || !isFirebaseAdmin) return;
-    try {
-      await deleteCommentFromMomentInFirestore(postId, commentId);
-      showToast("Đã xóa ghi chú.");
-    } catch (err: unknown) {
-      showToast(err instanceof Error ? err.message : "Không thể xóa ghi chú.");
+    if (!isAdmin) return;
+    const target = posts.find((p) => p.id === postId);
+    if (
+      isFirebaseAdmin &&
+      target &&
+      !target.isLocalSample &&
+      !target.isLocalOnly
+    ) {
+      try {
+        await deleteCommentFromMomentInFirestore(postId, commentId);
+        showToast("Đã xóa ghi chú.");
+      } catch (err: unknown) {
+        showToast(err instanceof Error ? err.message : "Không thể xóa ghi chú.");
+      }
+      return;
     }
+
+    if (target) {
+      const updatedPost: MomentPost = {
+        ...target,
+        comments: target.comments.filter((c) => c.id !== commentId),
+      };
+      setLocalAdminPosts((prev) => {
+        const next = [updatedPost, ...prev.filter((p) => p.id !== postId)];
+        saveLocalJson(LOCAL_ADMIN_POSTS_KEY, next);
+        return next;
+      });
+    }
+    showToast("Đã xóa ghi chú.");
   };
 
   const handleEditSave = async (
@@ -420,53 +525,97 @@ export default function App() {
   ) => {
     if (!isAdmin) return;
     const target = posts.find((p) => p.id === postId);
-    if (target?.isLocalSample) {
-      showToast("Hãy nhấn 'Lưu 4 bài mẫu lên Firebase' trên thanh trên cùng trước khi chỉnh sửa.");
+    if (!target) return;
+
+    if (isFirebaseAdmin && !target.isLocalSample && !target.isLocalOnly) {
+      await updateMomentInFirestore(postId, patch);
+      showToast("Đã cập nhật khoảnh khắc lên Firestore.");
       return;
     }
-    if (!isFirebaseAdmin) {
-      setIsAuthOpen(true);
-      showToast("Vui lòng xác thực tài khoản quản trị Firebase để cập nhật Firestore.");
-      return;
-    }
-    await updateMomentInFirestore(postId, patch);
-    showToast("Đã cập nhật khoảnh khắc lên Firestore.");
+
+    const updatedPost: MomentPost = {
+      ...target,
+      imageUrl: patch.imageUrl ?? target.imageUrl,
+      imageUrls: patch.imageUrls ?? target.imageUrls,
+      storagePath: patch.storagePath ?? target.storagePath,
+      storagePaths: patch.storagePaths ?? target.storagePaths,
+      caption: patch.caption,
+      hashtags: patch.hashtags,
+      style: patch.style,
+      context: patch.context,
+      timeOfDay: patch.timeOfDay,
+      capturedAt: patch.capturedAt ?? target.capturedAt,
+      locationLabel: patch.locationLabel,
+      coordinates:
+        patch.coordinates === null
+          ? undefined
+          : (patch.coordinates ?? target.coordinates),
+      likes: patch.likes ?? target.likes,
+      visualAnalysis: patch.visualAnalysis ?? target.visualAnalysis,
+      updatedAt: new Date().toISOString(),
+    };
+
+    setLocalAdminPosts((prev) => {
+      const next = [updatedPost, ...prev.filter((p) => p.id !== postId)];
+      saveLocalJson(LOCAL_ADMIN_POSTS_KEY, next);
+      return next;
+    });
+    showToast("Đã lưu thay đổi khoảnh khắc.");
   };
 
   const handleSaveSiteContent = async (nextContent: SiteContent) => {
-    if (!isAdmin || !isFirebaseAdmin || !firebaseUser?.uid) return;
-    await saveSiteContentInFirestore(nextContent, firebaseUser.uid);
-    showToast("Đã cập nhật nội dung trang web lên Firestore.");
+    if (!isAdmin) return;
+    if (isFirebaseAdmin && firebaseUser?.uid) {
+      await saveSiteContentInFirestore(nextContent, firebaseUser.uid);
+      setLocalSiteContent(null);
+      window.localStorage.removeItem(LOCAL_SITE_CONTENT_KEY);
+      showToast("Đã cập nhật nội dung trang web lên Firestore.");
+      return;
+    }
+
+    setLocalSiteContent(nextContent);
+    saveLocalJson(LOCAL_SITE_CONTENT_KEY, nextContent);
+    showToast("Đã cập nhật nội dung trang web.");
   };
 
   const handleConfirmDelete = async () => {
     if (!postToDelete || !isAdmin) return;
-    if (postToDelete.isLocalSample) {
-      showToast("Bài mẫu trưng bày cục bộ chưa lưu lên Firebase.");
-      setPostToDelete(null);
-      return;
-    }
-    if (!isFirebaseAdmin) {
-      setPostToDelete(null);
-      setIsAuthOpen(true);
-      showToast("Vui lòng xác thực tài khoản quản trị Firebase để xóa bài viết.");
+    if (
+      isFirebaseAdmin &&
+      !postToDelete.isLocalSample &&
+      !postToDelete.isLocalOnly
+    ) {
+      try {
+        await deleteMomentInFirestore(
+          postToDelete.id,
+          postToDelete.storagePath,
+          postToDelete.storagePaths
+        );
+        setPostToDelete(null);
+        showToast("Đã xóa khoảnh khắc khỏi Firebase.");
+      } catch (err: unknown) {
+        setPostToDelete(null);
+        showToast(
+          err instanceof Error ? err.message : "Không thể xóa bài đăng."
+        );
+      }
       return;
     }
 
-    try {
-      await deleteMomentInFirestore(
-        postToDelete.id,
-        postToDelete.storagePath,
-        postToDelete.storagePaths
-      );
-      setPostToDelete(null);
-      showToast("Đã xóa khoảnh khắc khỏi Firebase.");
-    } catch (err: unknown) {
-      setPostToDelete(null);
-      showToast(
-        err instanceof Error ? err.message : "Không thể xóa bài đăng."
-      );
-    }
+    const deletedId = postToDelete.id;
+    setLocalAdminPosts((prev) => {
+      const next = prev.filter((p) => p.id !== deletedId);
+      saveLocalJson(LOCAL_ADMIN_POSTS_KEY, next);
+      return next;
+    });
+    setLocalDeletedIds((prev) => {
+      const next = new Set(prev);
+      next.add(deletedId);
+      saveIdSet(LOCAL_DELETED_IDS_KEY, next);
+      return next;
+    });
+    setPostToDelete(null);
+    showToast("Đã xóa khoảnh khắc.");
   };
 
   const handleSeedSamplesToCloud = async () => {
@@ -545,10 +694,10 @@ export default function App() {
     <div className="min-h-screen flex flex-col bg-[#F5F3EF] text-[#1C1B19] pb-16 md:pb-0">
       <Header
         activeTab={activeTab}
-        siteContent={siteContent}
+        siteContent={effectiveSiteContent}
         isAdmin={isAdmin}
         isEditMode={isEditMode}
-        canSeedCloud={cloudMoments.length === 0}
+        canSeedCloud={isFirebaseAdmin && cloudMoments.length === 0}
         scrollProgress={scrollProgress}
         isScrolled={isScrolled}
         totalMoments={posts.length}
@@ -575,7 +724,7 @@ export default function App() {
         {activeTab === "feed" && (
           <>
             <HeroBanner
-              siteContent={siteContent}
+              siteContent={effectiveSiteContent}
               isAdmin={isAdmin}
               isEditMode={isEditMode}
               onOpenUpload={() => setIsUploadOpen(true)}
@@ -596,10 +745,10 @@ export default function App() {
                   <div className="flex flex-wrap items-end gap-3">
                     <div>
                       <p className="text-[11px] tracking-[0.18em] uppercase text-[#8C8275] mb-1.5">
-                        {siteContent.feedKicker}
+                        {effectiveSiteContent.feedKicker}
                       </p>
                       <h2 className="font-serif text-[32px] sm:text-[40px] font-normal text-[#1C1B19] leading-none">
-                        {siteContent.feedTitle}
+                        {effectiveSiteContent.feedTitle}
                       </h2>
                     </div>
 
@@ -1106,10 +1255,10 @@ export default function App() {
               <div className="flex flex-wrap items-end gap-3">
                 <div>
                   <p className="text-[11px] tracking-[0.18em] uppercase text-[#8C8275] mb-1.5">
-                    {siteContent.galleryKicker}
+                    {effectiveSiteContent.galleryKicker}
                   </p>
                   <h2 className="font-serif text-[34px] sm:text-[42px] font-normal text-[#1C1B19] leading-tight">
-                    {siteContent.galleryTitle} ({savedPosts.length})
+                    {effectiveSiteContent.galleryTitle} ({savedPosts.length})
                   </h2>
                 </div>
 
@@ -1183,7 +1332,7 @@ export default function App() {
         {activeTab === "stats" && (
           <StatsView
             posts={posts}
-            siteContent={siteContent}
+            siteContent={effectiveSiteContent}
             isAdmin={isAdmin}
             isEditMode={isEditMode}
             onOpenSiteEditor={openSiteEditor}
@@ -1197,13 +1346,13 @@ export default function App() {
         <div className="max-w-7xl mx-auto px-4 sm:px-8 py-8 flex flex-col sm:flex-row items-center justify-between gap-4 text-[12px] text-[#8C8275]">
           <div className="flex items-center gap-2.5">
             <span className="font-serif text-[20px] text-[#1C1B19]">
-              {siteContent.brandName}
+              {effectiveSiteContent.brandName}
             </span>
             <span aria-hidden="true">·</span>
-            <span>{siteContent.footerTagline}</span>
+            <span>{effectiveSiteContent.footerTagline}</span>
           </div>
           <div className="flex flex-wrap items-center justify-center sm:justify-end gap-3">
-            <p>{siteContent.footerNote}</p>
+            <p>{effectiveSiteContent.footerNote}</p>
             {isAdmin && isEditMode && (
               <button
                 type="button"
@@ -1284,15 +1433,21 @@ export default function App() {
 
       <UploadModal
         isOpen={isUploadOpen}
+        isAdmin={isAdmin}
         getAuthToken={getAuthToken}
         firebaseUid={isFirebaseAdmin && firebaseUser ? firebaseUser.uid : null}
         onClose={() => setIsUploadOpen(false)}
         onOpenAuth={() => setIsAuthOpen(true)}
+        onLocalPublished={handleLocalCreateMoment}
         onPublished={() => {
           setActiveTab("feed");
           setSelectedStyleFilter("Tất cả");
           setSearchQuery("");
-          showToast("Đã lưu khoảnh khắc lên Firebase và đồng bộ đa thiết bị.");
+          showToast(
+            isFirebaseAdmin
+              ? "Đã lưu khoảnh khắc lên Firebase và đồng bộ đa thiết bị."
+              : "Đã đăng khoảnh khắc mới thành công."
+          );
           window.setTimeout(() => {
             feedSectionRef.current?.scrollIntoView({ behavior: "smooth" });
           }, 150);
@@ -1309,8 +1464,9 @@ export default function App() {
 
       <SiteEditorModal
         isOpen={isSiteEditorOpen}
+        isAdmin={isAdmin}
         initialTab={siteEditorTab}
-        siteContent={siteContent}
+        siteContent={effectiveSiteContent}
         firebaseUid={isFirebaseAdmin && firebaseUser ? firebaseUser.uid : null}
         onClose={() => setIsSiteEditorOpen(false)}
         onOpenAuth={() => setIsAuthOpen(true)}

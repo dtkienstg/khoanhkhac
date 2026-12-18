@@ -209,20 +209,22 @@ export const EditPostModal: React.FC<EditPostModalProps> = ({
       let nextVisuals: VisualAnalysis | undefined;
 
       if (mediaDirty && mediaItems.length > 0) {
-        if (!firebaseUid) {
-          throw new Error(
-            "Vui lòng xác thực tài khoản quản trị Firebase trong mục Đăng nhập để cập nhật ảnh."
+        if (firebaseUid) {
+          const mediaResult = await resolveMomentMediaForSave(
+            mediaItems.map((m) => ({ src: m.src, storagePath: m.storagePath })),
+            `${post.id}_rev`,
+            firebaseUid
           );
+          imageUrl = mediaResult.imageUrl;
+          imageUrls = mediaResult.imageUrls;
+          storagePath = mediaResult.storagePath;
+          storagePaths = mediaResult.storagePaths;
+        } else {
+          imageUrl = mediaItems[0].src;
+          imageUrls = mediaItems.map((m) => m.src);
+          storagePath = undefined;
+          storagePaths = undefined;
         }
-        const mediaResult = await resolveMomentMediaForSave(
-          mediaItems.map((m) => ({ src: m.src, storagePath: m.storagePath })),
-          `${post.id}_rev`,
-          firebaseUid
-        );
-        imageUrl = mediaResult.imageUrl;
-        imageUrls = mediaResult.imageUrls;
-        storagePath = mediaResult.storagePath;
-        storagePaths = mediaResult.storagePaths;
 
         const hasNewLocalImage = mediaItems.some((m) =>
           m.src.startsWith("data:")

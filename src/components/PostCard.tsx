@@ -193,7 +193,7 @@ export const PostCard: React.FC<PostCardProps> = ({
   };
 
   const handleRemoveComment = async (commentId: string) => {
-    if (!isAdmin || post.isLocalSample) return;
+    if (!isAdmin) return;
     await onDeleteComment(post.id, commentId);
     setCloudComments((prev) =>
       (prev ?? post.comments).filter((c) => c.id !== commentId)
@@ -639,7 +639,7 @@ export const PostCard: React.FC<PostCardProps> = ({
                       </p>
                     </div>
 
-                    {isAdmin && !post.isLocalSample && (
+                    {isAdmin && (
                       <button
                         type="button"
                         onClick={() => handleRemoveComment(cmt.id)}
@@ -654,7 +654,7 @@ export const PostCard: React.FC<PostCardProps> = ({
               </ul>
             )}
 
-            {isAdmin && (post.isLocalSample || isFirebaseAdmin) && (
+            {isAdmin && (
               <form onSubmit={handleSubmitComment} className="space-y-2.5 pt-2">
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                   <input

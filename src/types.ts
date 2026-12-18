@@ -85,4 +85,5 @@ export interface MomentPost {
   comments: CommentItem[];
   visualAnalysis: VisualAnalysis;
   isLocalSample?: boolean;
+  isLocalOnly?: boolean;
 }

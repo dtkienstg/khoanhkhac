@@ -1,8 +1,10 @@
 import { initializeApp } from "firebase/app";
 import {
-  browserLocalPersistence,
+  browserPopupRedirectResolver,
   getAuth,
   GoogleAuthProvider,
+  initializeAuth,
+  inMemoryPersistence,
   setPersistence,
 } from "firebase/auth";
 import {
@@ -34,11 +36,23 @@ function createDb() {
   }
 }
 
+function createMemoryAuth() {
+  try {
+    return initializeAuth(app, {
+      persistence: inMemoryPersistence,
+      popupRedirectResolver: browserPopupRedirectResolver,
+    });
+  } catch {
+    const existing = getAuth(app);
+    setPersistence(existing, inMemoryPersistence).catch(() => {
+      // Ignore fallback error
+    });
+    return existing;
+  }
+}
+
 export const db = createDb();
-export const auth = getAuth(app);
-setPersistence(auth, browserLocalPersistence).catch(() => {
-  // Ignore persistence fallback in restricted iframes
-});
+export const auth = createMemoryAuth();
 export const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: "select_account" });
 export const storage = getStorage(app);

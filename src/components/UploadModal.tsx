@@ -18,6 +18,7 @@ import {
   ContextCategory,
   DetectedContext,
   GeoCoordinates,
+  MomentPost,
   TimeOfDayKey,
   VisualAnalysis,
 } from "../types";
@@ -35,10 +36,12 @@ import { AiRewriteBar } from "./AiRewriteBar";
 
 interface UploadModalProps {
   isOpen: boolean;
+  isAdmin: boolean;
   getAuthToken: () => Promise<string | null>;
   firebaseUid: string | null;
   onClose: () => void;
   onOpenAuth: () => void;
+  onLocalPublished: (post: MomentPost) => void;
   onPublished: () => void;
 }
 
@@ -64,10 +67,12 @@ const CONTEXTS: ContextCategory[] = [
 
 export const UploadModal: React.FC<UploadModalProps> = ({
   isOpen,
+  isAdmin,
   getAuthToken,
   firebaseUid,
   onClose,
   onOpenAuth,
+  onLocalPublished,
   onPublished,
 }) => {
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -444,11 +449,9 @@ export const UploadModal: React.FC<UploadModalProps> = ({
     e.preventDefault();
     if (photos.length === 0 || !visualAnalysis) return;
 
-    if (!firebaseUid) {
+    if (!isAdmin) {
       onOpenAuth();
-      setErrorMessage(
-        "Vui lòng xác thực tài khoản quản trị Firebase trong cửa sổ Đăng nhập để lưu bài viết đồng bộ đa thiết bị."
-      );
+      setErrorMessage("Vui lòng đăng nhập tài khoản quản trị để đăng ảnh.");
       return;
     }
 
@@ -461,31 +464,58 @@ export const UploadModal: React.FC<UploadModalProps> = ({
       "Một khoảnh khắc lặng lẽ được giữ lại trong ánh sáng.";
     const finalContext: DetectedContext =
       selectedContext === "Tự động" ? detectedContext : selectedContext;
+    const nowIso = new Date().toISOString();
 
     try {
-      const mediaResult = await resolveMomentMediaForSave(
-        photos.map((p) => ({ src: p.dataUrl })),
-        momentId,
-        firebaseUid
-      );
+      if (firebaseUid) {
+        const mediaResult = await resolveMomentMediaForSave(
+          photos.map((p) => ({ src: p.dataUrl })),
+          momentId,
+          firebaseUid
+        );
 
-      await createMomentInFirestore({
-        id: momentId,
-        imageUrl: mediaResult.imageUrl,
-        imageUrls: mediaResult.imageUrls,
-        storagePath: mediaResult.storagePath,
-        storagePaths: mediaResult.storagePaths,
-        caption: finalCaption,
-        hashtags: parseHashtags(hashtagsText),
-        style: selectedStyle,
-        context: finalContext,
-        timeOfDay: selectedTimeOfDay === "auto" ? undefined : selectedTimeOfDay,
-        capturedAt: capturedAtIso,
-        locationLabel: locationLabel.trim() || undefined,
-        coordinates,
-        visualAnalysis,
-        authorUid: firebaseUid,
-      });
+        await createMomentInFirestore({
+          id: momentId,
+          imageUrl: mediaResult.imageUrl,
+          imageUrls: mediaResult.imageUrls,
+          storagePath: mediaResult.storagePath,
+          storagePaths: mediaResult.storagePaths,
+          caption: finalCaption,
+          hashtags: parseHashtags(hashtagsText),
+          style: selectedStyle,
+          context: finalContext,
+          timeOfDay: selectedTimeOfDay === "auto" ? undefined : selectedTimeOfDay,
+          capturedAt: capturedAtIso,
+          locationLabel: locationLabel.trim() || undefined,
+          coordinates,
+          visualAnalysis,
+          authorUid: firebaseUid,
+        });
+      } else {
+        const localUrls = photos.map((p) => p.dataUrl);
+        onLocalPublished({
+          id: momentId,
+          imageUrl: localUrls[0],
+          imageUrls: localUrls,
+          caption: finalCaption,
+          hashtags: parseHashtags(hashtagsText),
+          style: selectedStyle,
+          context: finalContext,
+          timeOfDay: selectedTimeOfDay === "auto" ? undefined : selectedTimeOfDay,
+          capturedAt: capturedAtIso,
+          createdAt: nowIso,
+          updatedAt: nowIso,
+          locationLabel: locationLabel.trim() || undefined,
+          coordinates,
+          likes: 0,
+          isLiked: false,
+          isSaved: false,
+          isPublished: true,
+          comments: [],
+          visualAnalysis,
+          isLocalOnly: true,
+        });
+      }
 
       resetForm();
       onPublished();
@@ -494,7 +524,7 @@ export const UploadModal: React.FC<UploadModalProps> = ({
       const msg =
         err instanceof Error
           ? err.message
-          : "Không thể tải ảnh lên Firebase Storage / Firestore.";
+          : "Không thể lưu khoảnh khắc mới lúc này.";
       setErrorMessage(msg);
     } finally {
       setIsPublishing(false);

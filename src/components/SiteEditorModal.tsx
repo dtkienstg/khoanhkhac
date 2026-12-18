@@ -16,6 +16,7 @@ import { uploadHeroImageToStorage } from "../services/momentService";
 
 interface SiteEditorModalProps {
   isOpen: boolean;
+  isAdmin: boolean;
   initialTab: SiteEditorTab;
   siteContent: SiteContent;
   firebaseUid: string | null;
@@ -33,6 +34,7 @@ const TABS: { key: SiteEditorTab; label: string }[] = [
 
 export const SiteEditorModal: React.FC<SiteEditorModalProps> = ({
   isOpen,
+  isAdmin,
   initialTab,
   siteContent,
   firebaseUid,
@@ -98,11 +100,9 @@ export const SiteEditorModal: React.FC<SiteEditorModalProps> = ({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!firebaseUid) {
+    if (!isAdmin) {
       onOpenAuth();
-      setErrorMsg(
-        "Vui lòng xác thực tài khoản quản trị Firebase để lưu thay đổi đồng bộ đa thiết bị."
-      );
+      setErrorMsg("Vui lòng đăng nhập tài khoản quản trị để lưu thay đổi.");
       return;
     }
 
@@ -112,10 +112,14 @@ export const SiteEditorModal: React.FC<SiteEditorModalProps> = ({
     try {
       let nextHeroUrl = draft.heroImageUrl;
       if (pendingHeroDataUrl) {
-        nextHeroUrl = await uploadHeroImageToStorage(
-          pendingHeroDataUrl,
-          firebaseUid
-        );
+        if (firebaseUid) {
+          nextHeroUrl = await uploadHeroImageToStorage(
+            pendingHeroDataUrl,
+            firebaseUid
+          );
+        } else {
+          nextHeroUrl = pendingHeroDataUrl;
+        }
       }
 
       await onSaveSiteContent({
@@ -127,7 +131,7 @@ export const SiteEditorModal: React.FC<SiteEditorModalProps> = ({
       setErrorMsg(
         err instanceof Error
           ? err.message
-          : "Không thể lưu nội dung trang lên Firestore."
+          : "Không thể lưu nội dung trang lúc này."
       );
     } finally {
       setIsSaving(false);

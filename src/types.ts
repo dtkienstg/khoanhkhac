@@ -21,6 +21,29 @@ export type TabKey = "feed" | "menus" | "gallery" | "stats";
 
 export type SiteEditorTab = "brand" | "hero" | "sections" | "footer";
 
+export type ThemeId = "ivory" | "darkroom" | "sepia" | "nordic" | "matcha";
+
+export type FeedLayoutMode = "editorial" | "masonry" | "timeline" | "polaroid";
+
+export type RevealStyle = "curtain" | "fade" | "darkroom";
+
+export type AmbientSoundId = "off" | "rain" | "cafe" | "night";
+
+export interface EffectPreferences {
+  spotlightCursor: boolean;
+  filmGrain: boolean;
+  kenBurns: boolean;
+  lightboxGlow: boolean;
+  cardTilt: boolean;
+  revealStyle: RevealStyle;
+}
+
+export interface AppearancePreferences {
+  theme: ThemeId;
+  layout: FeedLayoutMode;
+  effects: EffectPreferences;
+}
+
 export interface GeoCoordinates {
   lat: number;
   lng: number;

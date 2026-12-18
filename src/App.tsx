@@ -13,6 +13,14 @@ import {
   MapPin,
   Palette,
   SlidersHorizontal,
+  LayoutGrid,
+  Columns2,
+  AlignJustify,
+  Frame,
+  Shuffle,
+  Calendar,
+  Volume2,
+  Sparkles,
 } from "lucide-react";
 import {
   getRedirectResult,
@@ -23,9 +31,12 @@ import {
 import { ADMIN_EMAIL, auth } from "./firebase";
 import { DEFAULT_SITE_CONTENT, getPostImages, SAMPLE_POSTS } from "./data/samplePosts";
 import {
+  AmbientSoundId,
+  AppearancePreferences,
   CaptionStyle,
   CommentItem,
   DetectedContext,
+  FeedLayoutMode,
   GeoCoordinates,
   MenuDimensionKey,
   MomentPost,
@@ -42,6 +53,14 @@ import {
   MOOD_MENUS,
   TIME_OF_DAY_MENUS,
 } from "./utils/momentMenus";
+import { getDisplayDate } from "./utils/locationAndTime";
+import {
+  applyAppearanceToDocument,
+  LAYOUT_PRESETS,
+  loadAppearancePreferences,
+  saveAppearancePreferences,
+} from "./utils/themePreferences";
+import { AMBIENT_SOUNDS, ambientAudio } from "./utils/ambientAudio";
 import {
   addCommentToMomentInFirestore,
   createMomentInFirestore,
@@ -66,6 +85,8 @@ import { LightboxModal } from "./components/LightboxModal";
 import { ConfirmDeleteModal } from "./components/ConfirmDeleteModal";
 import { StatsView } from "./components/StatsView";
 import { OfflineIndicator } from "./components/OfflineIndicator";
+import { AppearanceStudioModal } from "./components/AppearanceStudioModal";
+import { PostcardModal } from "./components/PostcardModal";
 
 const MOOD_FILTERS: ("Tất cả" | CaptionStyle)[] = [
   "Tất cả",
@@ -167,11 +188,22 @@ export default function App() {
   const [selectedStyleFilter, setSelectedStyleFilter] = useState<
     "Tất cả" | CaptionStyle
   >("Tất cả");
+  const [selectedMonthFilter, setSelectedMonthFilter] = useState<string>("all");
   const [isFilterDrawerOpen, setIsFilterDrawerOpen] = useState<boolean>(false);
   const [activeMenuDimension, setActiveMenuDimension] =
     useState<MenuDimensionKey>("all");
   const [selectedMenuItem, setSelectedMenuItem] =
     useState<SelectedMomentMenu | null>(null);
+
+  // Appearance Themes, Layouts, Effects, Ambient Audio & Postcard Studio
+  const [appearancePrefs, setAppearancePrefs] = useState<AppearancePreferences>(
+    () => loadAppearancePreferences()
+  );
+  const [isAppearanceOpen, setIsAppearanceOpen] = useState(false);
+  const [postcardTarget, setPostcardTarget] = useState<MomentPost | null>(null);
+  const [ambientSound, setAmbientSound] = useState<AmbientSoundId>("off");
+  const [ambientVolume, setAmbientVolume] = useState<number>(0.35);
+  const spotlightRef = useRef<HTMLDivElement>(null);
 
   // Modals
   const [isAuthOpen, setIsAuthOpen] = useState(false);
@@ -218,6 +250,50 @@ export default function App() {
   useEffect(() => {
     document.title = `${effectiveSiteContent.brandName} — ${effectiveSiteContent.footerTagline}`;
   }, [effectiveSiteContent.brandName, effectiveSiteContent.footerTagline]);
+
+  // Apply selected theme, reveal animation style, and Ken Burns preference to <html>
+  useEffect(() => {
+    applyAppearanceToDocument(appearancePrefs);
+    saveAppearancePreferences(appearancePrefs);
+  }, [appearancePrefs]);
+
+  // Desktop cursor spotlight tracking (GPU transform only, no React re-renders)
+  useEffect(() => {
+    if (!appearancePrefs.effects.spotlightCursor) return;
+    if (
+      typeof window === "undefined" ||
+      window.matchMedia("(hover: none), (pointer: coarse), (prefers-reduced-motion: reduce)").matches
+    ) {
+      return;
+    }
+    let rafId = 0;
+    const onPointerMove = (e: PointerEvent) => {
+      cancelAnimationFrame(rafId);
+      rafId = requestAnimationFrame(() => {
+        const el = spotlightRef.current;
+        if (!el) return;
+        el.style.opacity = "1";
+        el.style.transform = `translate3d(${e.clientX - 230}px, ${e.clientY - 230}px, 0)`;
+      });
+    };
+    const onPointerLeave = () => {
+      if (spotlightRef.current) spotlightRef.current.style.opacity = "0";
+    };
+    window.addEventListener("pointermove", onPointerMove, { passive: true });
+    document.addEventListener("mouseleave", onPointerLeave);
+    return () => {
+      cancelAnimationFrame(rafId);
+      window.removeEventListener("pointermove", onPointerMove);
+      document.removeEventListener("mouseleave", onPointerLeave);
+    };
+  }, [appearancePrefs.effects.spotlightCursor]);
+
+  // Stop ambient sound engine on unmount
+  useEffect(() => {
+    return () => {
+      ambientAudio.stop();
+    };
+  }, []);
 
   // Subscribe to Firebase Auth state & handle redirect login results (mobile/external devices)
   useEffect(() => {
@@ -390,6 +466,23 @@ export default function App() {
 
   const locationMenus = useMemo(() => buildLocationMenus(posts), [posts]);
 
+  const availableMonths = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const p of posts) {
+      const iso = getDisplayDate(p);
+      const d = new Date(iso);
+      if (Number.isNaN(d.getTime())) continue;
+      const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+      map.set(key, (map.get(key) ?? 0) + 1);
+    }
+    return Array.from(map.entries())
+      .sort(([a], [b]) => b.localeCompare(a))
+      .map(([key, count]) => {
+        const [yr, mo] = key.split("-");
+        return { key, label: `Th.${Number(mo)}/${yr}`, count };
+      });
+  }, [posts]);
+
   const filteredPosts = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return posts.filter((post) => {
@@ -401,6 +494,12 @@ export default function App() {
         post.style !== selectedStyleFilter
       ) {
         return false;
+      }
+      if (selectedMonthFilter !== "all") {
+        const d = new Date(getDisplayDate(post));
+        if (Number.isNaN(d.getTime())) return false;
+        const ym = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+        if (ym !== selectedMonthFilter) return false;
       }
       if (q) {
         const haystack = [
@@ -416,7 +515,61 @@ export default function App() {
       }
       return true;
     });
-  }, [posts, searchQuery, selectedStyleFilter, selectedMenuItem]);
+  }, [posts, searchQuery, selectedStyleFilter, selectedMonthFilter, selectedMenuItem]);
+
+  const handleChangeAmbientSound = (sound: AmbientSoundId) => {
+    setAmbientSound(sound);
+    ambientAudio.setVolume(ambientVolume);
+    ambientAudio.play(sound);
+    const meta = AMBIENT_SOUNDS.find((s) => s.id === sound);
+    if (sound === "off") {
+      showToast("Đã tắt âm thanh nền.");
+    } else if (meta) {
+      showToast(`Đang phát âm thanh không gian: ${meta.name}`);
+    }
+  };
+
+  const handleChangeAmbientVolume = (vol: number) => {
+    setAmbientVolume(vol);
+    ambientAudio.setVolume(vol);
+  };
+
+  const handleRandomMemory = () => {
+    const pool = filteredPosts.length > 0 ? filteredPosts : posts;
+    if (pool.length === 0) return;
+    const picked = pool[Math.floor(Math.random() * pool.length)];
+    setLightboxInitialPhotoIndex(0);
+    setLightboxPost(picked);
+    showToast("Đã mở ngẫu nhiên một ký ức trong nhật ký.");
+  };
+
+  const handleExportBackupJson = () => {
+    try {
+      const payload = {
+        app: effectiveSiteContent.brandName,
+        exportedAt: new Date().toISOString(),
+        totalMoments: posts.length,
+        siteContent: effectiveSiteContent,
+        moments: posts,
+      };
+      const blob = new Blob([JSON.stringify(payload, null, 2)], {
+        type: "application/json;charset=utf-8",
+      });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `lumina-backup-${new Date().toISOString().slice(0, 10)}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+      showToast(`Đã xuất sao lưu ${posts.length} khoảnh khắc (.json).`);
+    } catch {
+      showToast("Không thể xuất tệp sao lưu trên trình duyệt này.");
+    }
+  };
+
+  const handlePrintBook = () => {
+    window.print();
+  };
 
   const handleToggleLike = (id: string) => {
     setLikedIds((prev) => {
@@ -762,6 +915,7 @@ export default function App() {
   const resetAllFilters = () => {
     setSearchQuery("");
     setSelectedStyleFilter("Tất cả");
+    setSelectedMonthFilter("all");
     setSelectedMenuItem(null);
     setActiveMenuDimension("all");
   };
@@ -769,14 +923,42 @@ export default function App() {
   const hasActiveFilters =
     Boolean(searchQuery.trim()) ||
     selectedStyleFilter !== "Tất cả" ||
+    selectedMonthFilter !== "all" ||
     Boolean(selectedMenuItem);
+
+  const layoutIcon = (id: FeedLayoutMode) => {
+    switch (id) {
+      case "editorial":
+        return <LayoutGrid className="w-3.5 h-3.5" />;
+      case "masonry":
+        return <Columns2 className="w-3.5 h-3.5" />;
+      case "timeline":
+        return <AlignJustify className="w-3.5 h-3.5" />;
+      case "polaroid":
+        return <Frame className="w-3.5 h-3.5" />;
+    }
+  };
 
   const ringRadius = 19;
   const ringCircumference = 2 * Math.PI * ringRadius;
   const ringOffset = ringCircumference * (1 - scrollProgress);
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#F5F3EF] text-[#1C1B19] pb-[calc(4rem+env(safe-area-inset-bottom,0px))] md:pb-0">
+    <div className="min-h-screen flex flex-col bg-[var(--lumina-bg)] text-[var(--lumina-ink)] pb-[calc(4rem+env(safe-area-inset-bottom,0px))] md:pb-0 relative transition-colors duration-300">
+      {/* Subtle Film Grain Overlay */}
+      {appearancePrefs.effects.filmGrain && (
+        <div className="lumina-film-grain" aria-hidden="true" />
+      )}
+
+      {/* Desktop Ambient Cursor Spotlight */}
+      {appearancePrefs.effects.spotlightCursor && (
+        <div
+          ref={spotlightRef}
+          className="lumina-spotlight-cursor opacity-0 hidden md:block"
+          aria-hidden="true"
+        />
+      )}
+
       <Header
         activeTab={activeTab}
         siteContent={effectiveSiteContent}
@@ -804,6 +986,7 @@ export default function App() {
         onToggleEditMode={() => setIsEditMode((v) => !v)}
         onOpenSiteEditor={openSiteEditor}
         onSeedSamplesToCloud={handleSeedSamplesToCloud}
+        onOpenAppearance={() => setIsAppearanceOpen(true)}
       />
 
       <main className="flex-1">
@@ -824,16 +1007,16 @@ export default function App() {
             {/* Feed Filter & Search Bar */}
             <section
               ref={feedSectionRef}
-              className="max-w-7xl mx-auto px-4 sm:px-8 pt-10 sm:pt-14 pb-16 space-y-8"
+              className="max-w-7xl mx-auto px-4 sm:px-8 pt-10 sm:pt-14 pb-16 space-y-8 relative z-10"
             >
-              <div className="border-b border-[#E2DDD5] pb-6 space-y-5">
+              <div className="border-b border-[var(--lumina-border)] pb-6 space-y-4">
                 <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
                   <div className="flex flex-wrap items-end gap-3">
                     <div>
-                      <p className="text-[11px] tracking-[0.18em] uppercase text-[#8C8275] mb-1.5">
+                      <p className="text-[11px] tracking-[0.18em] uppercase text-[var(--lumina-muted)] mb-1.5">
                         {effectiveSiteContent.feedKicker}
                       </p>
-                      <h2 className="font-serif text-[32px] sm:text-[40px] font-normal text-[#1C1B19] leading-none">
+                      <h2 className="font-serif text-[32px] sm:text-[40px] font-normal text-[var(--lumina-ink)] leading-none">
                         {effectiveSiteContent.feedTitle}
                       </h2>
                     </div>
@@ -842,7 +1025,7 @@ export default function App() {
                       <button
                         type="button"
                         onClick={() => openSiteEditor("sections")}
-                        className="min-h-[36px] px-3 border border-[#8A6B49] bg-white text-[#8A6B49] hover:bg-[#8A6B49] hover:text-white text-[10px] tracking-[0.14em] uppercase inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                        className="lumina-no-print min-h-[36px] px-3 border border-[var(--lumina-accent)] bg-[var(--lumina-surface)] text-[var(--lumina-accent)] hover:bg-[var(--lumina-accent)] hover:text-[var(--lumina-accent-fg)] text-[10px] tracking-[0.14em] uppercase inline-flex items-center gap-1.5 transition-colors cursor-pointer"
                       >
                         <Pencil className="w-3 h-3" />
                         <span>Sửa tiêu đề</span>
@@ -851,23 +1034,23 @@ export default function App() {
                   </div>
 
                   {/* Clean Search Box + Single Collapsible Filter Menu Button */}
-                  <div className="flex flex-wrap sm:flex-nowrap items-center gap-2.5 w-full md:w-auto">
+                  <div className="lumina-no-print flex flex-wrap sm:flex-nowrap items-center gap-2.5 w-full md:w-auto">
                     <div className="relative flex-1 sm:w-64 md:w-72">
-                      <Search className="w-4 h-4 text-[#8C8275] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                      <Search className="w-4 h-4 text-[var(--lumina-muted)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                       <input
                         type="search"
                         value={searchQuery}
                         onChange={(e) => setSearchQuery(e.target.value)}
                         placeholder="Tìm khoảnh khắc..."
                         aria-label="Tìm kiếm khoảnh khắc"
-                        className="w-full min-h-[44px] pl-10 pr-10 bg-white border border-[#E2DDD5] text-[16px] sm:text-[13px] text-[#1C1B19] placeholder:text-[#8C8275] focus:outline-none focus:border-[#8A6B49]"
+                        className="w-full min-h-[44px] pl-10 pr-10 bg-[var(--lumina-surface)] border border-[var(--lumina-border)] text-[16px] sm:text-[13px] text-[var(--lumina-ink)] placeholder:text-[var(--lumina-muted)] focus:outline-none focus:border-[var(--lumina-accent)]"
                       />
                       {searchQuery && (
                         <button
                           type="button"
                           onClick={() => setSearchQuery("")}
                           aria-label="Xóa từ khóa tìm kiếm"
-                          className="min-h-[44px] min-w-[44px] absolute right-0 top-1/2 -translate-y-1/2 flex items-center justify-center text-[#8C8275] hover:text-[#1C1B19] cursor-pointer"
+                          className="min-h-[44px] min-w-[44px] absolute right-0 top-1/2 -translate-y-1/2 flex items-center justify-center text-[var(--lumina-muted)] hover:text-[var(--lumina-ink)] cursor-pointer"
                         >
                           <X className="w-4 h-4" />
                         </button>
@@ -880,8 +1063,8 @@ export default function App() {
                       aria-expanded={isFilterDrawerOpen}
                       className={`min-h-[44px] px-4 border text-[11px] font-medium tracking-[0.14em] uppercase inline-flex items-center gap-2 transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                         isFilterDrawerOpen || hasActiveFilters
-                          ? "bg-[#1C1B19] border-[#1C1B19] text-white"
-                          : "bg-white border-[#E2DDD5] text-[#1C1B19] hover:border-[#8A6B49]"
+                          ? "bg-[var(--lumina-btn-bg)] border-[var(--lumina-btn-bg)] text-[var(--lumina-btn-fg)]"
+                          : "bg-[var(--lumina-surface)] border-[var(--lumina-border)] text-[var(--lumina-ink)] hover:border-[var(--lumina-accent)]"
                       }`}
                     >
                       <SlidersHorizontal className="w-3.5 h-3.5" />
@@ -890,9 +1073,125 @@ export default function App() {
                   </div>
                 </div>
 
+                {/* Feed Experience Toolbar: Layout Switcher + Random Memory + Ambient + Appearance */}
+                <div className="lumina-no-print flex flex-wrap items-center justify-between gap-2.5 pt-1">
+                  <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar max-w-full pb-0.5">
+                    {LAYOUT_PRESETS.map((layout) => {
+                      const active = appearancePrefs.layout === layout.id;
+                      return (
+                        <button
+                          key={layout.id}
+                          type="button"
+                          onClick={() =>
+                            setAppearancePrefs((prev) => ({
+                              ...prev,
+                              layout: layout.id,
+                            }))
+                          }
+                          title={layout.description}
+                          className={`min-h-[36px] px-3 border text-[11px] tracking-[0.1em] uppercase inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                            active
+                              ? "bg-[var(--lumina-accent)] border-[var(--lumina-accent)] text-[var(--lumina-accent-fg)]"
+                              : "bg-[var(--lumina-surface)] border-[var(--lumina-border)] text-[var(--lumina-muted)] hover:text-[var(--lumina-ink)] hover:border-[var(--lumina-accent)]"
+                          }`}
+                        >
+                          {layoutIcon(layout.id)}
+                          <span>{layout.name}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <div className="flex items-center gap-2 overflow-x-auto no-scrollbar max-w-full pb-0.5">
+                    <button
+                      type="button"
+                      onClick={handleRandomMemory}
+                      disabled={posts.length === 0}
+                      className="min-h-[36px] px-3 border border-[var(--lumina-border)] bg-[var(--lumina-surface)] hover:border-[var(--lumina-accent)] text-[11px] tracking-[0.1em] uppercase text-[var(--lumina-ink)] inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-45"
+                    >
+                      <Shuffle className="w-3.5 h-3.5 text-[var(--lumina-accent)]" />
+                      <span>Ký ức ngẫu nhiên</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const target = filteredPosts[0] ?? posts[0];
+                        if (!target) return;
+                        setLightboxInitialPhotoIndex(0);
+                        setLightboxPost(target);
+                      }}
+                      disabled={posts.length === 0}
+                      className="min-h-[36px] px-3 border border-[var(--lumina-border)] bg-[var(--lumina-surface)] hover:border-[var(--lumina-accent)] text-[11px] tracking-[0.1em] uppercase text-[var(--lumina-ink)] inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-45"
+                    >
+                      <Sparkles className="w-3.5 h-3.5 text-[var(--lumina-accent)]" />
+                      <span>Triển lãm</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setIsAppearanceOpen(true)}
+                      className={`min-h-[36px] px-3 border text-[11px] tracking-[0.1em] uppercase inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                        ambientSound !== "off"
+                          ? "border-[var(--lumina-accent)] bg-[var(--lumina-surface-alt)] text-[var(--lumina-accent)]"
+                          : "border-[var(--lumina-border)] bg-[var(--lumina-surface)] text-[var(--lumina-ink)] hover:border-[var(--lumina-accent)]"
+                      }`}
+                    >
+                      {ambientSound !== "off" ? (
+                        <Volume2 className="w-3.5 h-3.5" />
+                      ) : (
+                        <Palette className="w-3.5 h-3.5 text-[var(--lumina-accent)]" />
+                      )}
+                      <span>
+                        {ambientSound !== "off" ? "Âm thanh & Giao diện" : "Giao diện & Hiệu ứng"}
+                      </span>
+                    </button>
+                  </div>
+                </div>
+
+                {/* Year-Month Timeline Archive Bar */}
+                {availableMonths.length > 1 && (
+                  <div className="lumina-no-print flex items-center gap-2 overflow-x-auto no-scrollbar pt-1">
+                    <span className="inline-flex items-center gap-1 text-[10px] tracking-[0.14em] uppercase text-[var(--lumina-muted)] shrink-0">
+                      <Calendar className="w-3.5 h-3.5 text-[var(--lumina-accent)]" />
+                      <span>Lưu trữ:</span>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedMonthFilter("all")}
+                      className={`min-h-[32px] px-2.5 text-[11px] border transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                        selectedMonthFilter === "all"
+                          ? "bg-[var(--lumina-btn-bg)] border-[var(--lumina-btn-bg)] text-[var(--lumina-btn-fg)]"
+                          : "bg-[var(--lumina-surface)] border-[var(--lumina-border)] text-[var(--lumina-muted)] hover:text-[var(--lumina-ink)]"
+                      }`}
+                    >
+                      Mọi tháng ({posts.length})
+                    </button>
+                    {availableMonths.map((m) => {
+                      const active = selectedMonthFilter === m.key;
+                      return (
+                        <button
+                          key={m.key}
+                          type="button"
+                          onClick={() =>
+                            setSelectedMonthFilter(active ? "all" : m.key)
+                          }
+                          className={`min-h-[32px] px-2.5 text-[11px] border transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                            active
+                              ? "bg-[var(--lumina-accent)] border-[var(--lumina-accent)] text-[var(--lumina-accent-fg)]"
+                              : "bg-[var(--lumina-surface)] border-[var(--lumina-border)] text-[var(--lumina-muted)] hover:text-[var(--lumina-ink)]"
+                          }`}
+                        >
+                          {m.label} ({m.count})
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+
                 {/* Desktop Collapsible Architectural Filter & Menu Drawer */}
                 {isFilterDrawerOpen && (
-                  <div className="hidden sm:block bg-white border border-[#E2DDD5] p-5 space-y-3">
+                  <div className="lumina-no-print hidden sm:block bg-[var(--lumina-surface)] border border-[var(--lumina-border)] p-5 space-y-3">
                     <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
                       <div className="flex flex-nowrap sm:flex-wrap items-center gap-2 overflow-x-auto no-scrollbar pb-1 sm:pb-0">
                         {(
@@ -937,8 +1236,8 @@ export default function App() {
                               }}
                               className={`min-h-[40px] px-3.5 text-[11px] font-medium tracking-[0.14em] uppercase border transition-colors cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
                                 isActive
-                                  ? "bg-[#1C1B19] border-[#1C1B19] text-white"
-                                  : "bg-[#FAF9F6] border-[#E2DDD5] text-[#1C1B19] hover:border-[#8A6B49]"
+                                  ? "bg-[var(--lumina-btn-bg)] border-[var(--lumina-btn-bg)] text-[var(--lumina-btn-fg)]"
+                                  : "bg-[var(--lumina-surface-alt)] border-[var(--lumina-border)] text-[var(--lumina-ink)] hover:border-[var(--lumina-accent)]"
                               }`}
                             >
                               {dim.icon}
@@ -953,7 +1252,7 @@ export default function App() {
                             setActiveTab("menus");
                             window.scrollTo({ top: 0, behavior: "smooth" });
                           }}
-                          className="min-h-[40px] px-3 text-[11px] font-medium tracking-[0.14em] uppercase text-[#8A6B49] hover:text-[#1C1B19] transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                          className="min-h-[40px] px-3 text-[11px] font-medium tracking-[0.14em] uppercase text-[var(--lumina-accent)] hover:text-[var(--lumina-ink)] transition-colors cursor-pointer whitespace-nowrap shrink-0"
                         >
                           Thư viện Chuyên mục →
                         </button>
@@ -976,8 +1275,8 @@ export default function App() {
                               }}
                               className={`min-h-[38px] px-3.5 text-[11px] tracking-[0.12em] uppercase border transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                                 active
-                                  ? "bg-[#8A6B49] border-[#8A6B49] text-white"
-                                  : "bg-[#FAF9F6] border-[#E2DDD5] text-[#1C1B19] hover:border-[#8A6B49]"
+                                  ? "bg-[var(--lumina-accent)] border-[var(--lumina-accent)] text-[var(--lumina-accent-fg)]"
+                                  : "bg-[var(--lumina-surface-alt)] border-[var(--lumina-border)] text-[var(--lumina-ink)] hover:border-[var(--lumina-accent)]"
                               }`}
                             >
                               {mood}
@@ -987,214 +1286,214 @@ export default function App() {
                       </div>
                     )}
 
-                  {activeMenuDimension === "time" && (
-                    <div className="flex flex-nowrap sm:flex-wrap items-center gap-2 overflow-x-auto no-scrollbar pb-1 sm:pb-0 -mx-4 px-4 sm:mx-0 sm:px-0">
-                      {TIME_OF_DAY_MENUS.map((item) => {
-                        const count = posts.filter(
-                          (p) => getEffectiveTimeOfDay(p) === item.key
-                        ).length;
-                        const active =
-                          selectedMenuItem?.dimension === "time" &&
-                          selectedMenuItem.key === item.key;
-                        return (
-                          <button
-                            key={item.key}
-                            type="button"
-                            onClick={() =>
-                              setSelectedMenuItem(
+                    {activeMenuDimension === "time" && (
+                      <div className="flex flex-nowrap sm:flex-wrap items-center gap-2 overflow-x-auto no-scrollbar pb-1 sm:pb-0 -mx-4 px-4 sm:mx-0 sm:px-0">
+                        {TIME_OF_DAY_MENUS.map((item) => {
+                          const count = posts.filter(
+                            (p) => getEffectiveTimeOfDay(p) === item.key
+                          ).length;
+                          const active =
+                            selectedMenuItem?.dimension === "time" &&
+                            selectedMenuItem.key === item.key;
+                          return (
+                            <button
+                              key={item.key}
+                              type="button"
+                              onClick={() =>
+                                setSelectedMenuItem(
+                                  active
+                                    ? null
+                                    : {
+                                        dimension: "time",
+                                        key: item.key,
+                                        title: item.title,
+                                        subtitle: item.poeticSubtitle,
+                                        badgeText: `Thời khắc · ${item.timeRange}`,
+                                        predicate: (p) =>
+                                          getEffectiveTimeOfDay(p) === item.key,
+                                      }
+                                )
+                              }
+                              className={`min-h-[42px] px-4 text-[12px] border transition-colors cursor-pointer inline-flex items-center gap-2 whitespace-nowrap shrink-0 ${
                                 active
-                                  ? null
-                                  : {
-                                      dimension: "time",
-                                      key: item.key,
-                                      title: item.title,
-                                      subtitle: item.poeticSubtitle,
-                                      badgeText: `Thời khắc · ${item.timeRange}`,
-                                      predicate: (p) =>
-                                        getEffectiveTimeOfDay(p) === item.key,
-                                    }
-                              )
-                            }
-                            className={`min-h-[42px] px-4 text-[12px] border transition-colors cursor-pointer inline-flex items-center gap-2 whitespace-nowrap shrink-0 ${
-                              active
-                                ? "bg-[#8A6B49] border-[#8A6B49] text-white"
-                                : "bg-white border-[#E2DDD5] text-[#1C1B19] hover:border-[#8A6B49]"
-                            }`}
-                          >
-                            <span>{item.title}</span>
-                            <span
-                              className={`tabular-nums text-[11px] ${
-                                active ? "text-white/85" : "text-[#8C8275]"
+                                  ? "bg-[var(--lumina-accent)] border-[var(--lumina-accent)] text-[var(--lumina-accent-fg)]"
+                                  : "bg-[var(--lumina-surface)] border-[var(--lumina-border)] text-[var(--lumina-ink)] hover:border-[var(--lumina-accent)]"
                               }`}
                             >
-                              ({count})
-                            </span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
+                              <span>{item.title}</span>
+                              <span
+                                className={`tabular-nums text-[11px] ${
+                                  active ? "opacity-85" : "text-[var(--lumina-muted)]"
+                                }`}
+                              >
+                                ({count})
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
 
-                  {activeMenuDimension === "activity" && (
-                    <div className="flex flex-nowrap sm:flex-wrap items-center gap-2 overflow-x-auto no-scrollbar pb-1 sm:pb-0 -mx-4 px-4 sm:mx-0 sm:px-0">
-                      {ACTIVITY_MENUS.map((item) => {
-                        const count = posts.filter(
-                          (p) => p.context === item.key
-                        ).length;
-                        const active =
-                          selectedMenuItem?.dimension === "activity" &&
-                          selectedMenuItem.key === item.key;
-                        return (
-                          <button
-                            key={item.key}
-                            type="button"
-                            onClick={() =>
-                              setSelectedMenuItem(
+                    {activeMenuDimension === "activity" && (
+                      <div className="flex flex-nowrap sm:flex-wrap items-center gap-2 overflow-x-auto no-scrollbar pb-1 sm:pb-0 -mx-4 px-4 sm:mx-0 sm:px-0">
+                        {ACTIVITY_MENUS.map((item) => {
+                          const count = posts.filter(
+                            (p) => p.context === item.key
+                          ).length;
+                          const active =
+                            selectedMenuItem?.dimension === "activity" &&
+                            selectedMenuItem.key === item.key;
+                          return (
+                            <button
+                              key={item.key}
+                              type="button"
+                              onClick={() =>
+                                setSelectedMenuItem(
+                                  active
+                                    ? null
+                                    : {
+                                        dimension: "activity",
+                                        key: item.key,
+                                        title: item.title,
+                                        subtitle: item.poeticSubtitle,
+                                        badgeText: `Hoạt động · ${item.key}`,
+                                        predicate: (p) => p.context === item.key,
+                                      }
+                                )
+                              }
+                              className={`min-h-[42px] px-4 text-[12px] border transition-colors cursor-pointer inline-flex items-center gap-2 whitespace-nowrap shrink-0 ${
                                 active
-                                  ? null
-                                  : {
-                                      dimension: "activity",
-                                      key: item.key,
-                                      title: item.title,
-                                      subtitle: item.poeticSubtitle,
-                                      badgeText: `Hoạt động · ${item.key}`,
-                                      predicate: (p) => p.context === item.key,
-                                    }
-                              )
-                            }
-                            className={`min-h-[42px] px-4 text-[12px] border transition-colors cursor-pointer inline-flex items-center gap-2 whitespace-nowrap shrink-0 ${
-                              active
-                                ? "bg-[#8A6B49] border-[#8A6B49] text-white"
-                                : "bg-white border-[#E2DDD5] text-[#1C1B19] hover:border-[#8A6B49]"
-                            }`}
-                          >
-                            <span>{item.title}</span>
-                            <span
-                              className={`tabular-nums text-[11px] ${
-                                active ? "text-white/85" : "text-[#8C8275]"
+                                  ? "bg-[var(--lumina-accent)] border-[var(--lumina-accent)] text-[var(--lumina-accent-fg)]"
+                                  : "bg-[var(--lumina-surface)] border-[var(--lumina-border)] text-[var(--lumina-ink)] hover:border-[var(--lumina-accent)]"
                               }`}
                             >
-                              ({count})
-                            </span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
+                              <span>{item.title}</span>
+                              <span
+                                className={`tabular-nums text-[11px] ${
+                                  active ? "opacity-85" : "text-[var(--lumina-muted)]"
+                                }`}
+                              >
+                                ({count})
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
 
-                  {activeMenuDimension === "location" && (
-                    <div className="flex flex-nowrap sm:flex-wrap items-center gap-2 overflow-x-auto no-scrollbar pb-1 sm:pb-0 -mx-4 px-4 sm:mx-0 sm:px-0">
-                      {locationMenus.map((item) => {
-                        const count = posts.filter(item.matcher).length;
-                        const active =
-                          selectedMenuItem?.dimension === "location" &&
-                          selectedMenuItem.key === item.key;
-                        return (
-                          <button
-                            key={item.key}
-                            type="button"
-                            onClick={() =>
-                              setSelectedMenuItem(
+                    {activeMenuDimension === "location" && (
+                      <div className="flex flex-nowrap sm:flex-wrap items-center gap-2 overflow-x-auto no-scrollbar pb-1 sm:pb-0 -mx-4 px-4 sm:mx-0 sm:px-0">
+                        {locationMenus.map((item) => {
+                          const count = posts.filter(item.matcher).length;
+                          const active =
+                            selectedMenuItem?.dimension === "location" &&
+                            selectedMenuItem.key === item.key;
+                          return (
+                            <button
+                              key={item.key}
+                              type="button"
+                              onClick={() =>
+                                setSelectedMenuItem(
+                                  active
+                                    ? null
+                                    : {
+                                        dimension: "location",
+                                        key: item.key,
+                                        title: item.title,
+                                        subtitle: item.poeticSubtitle,
+                                        badgeText:
+                                          item.kind === "space"
+                                            ? "Không gian"
+                                            : "Địa điểm ghi dấu",
+                                        predicate: item.matcher,
+                                      }
+                                )
+                              }
+                              className={`min-h-[42px] px-4 text-[12px] border transition-colors cursor-pointer inline-flex items-center gap-2 whitespace-nowrap shrink-0 ${
                                 active
-                                  ? null
-                                  : {
-                                      dimension: "location",
-                                      key: item.key,
-                                      title: item.title,
-                                      subtitle: item.poeticSubtitle,
-                                      badgeText:
-                                        item.kind === "space"
-                                          ? "Không gian"
-                                          : "Địa điểm ghi dấu",
-                                      predicate: item.matcher,
-                                    }
-                              )
-                            }
-                            className={`min-h-[42px] px-4 text-[12px] border transition-colors cursor-pointer inline-flex items-center gap-2 whitespace-nowrap shrink-0 ${
-                              active
-                                ? "bg-[#8A6B49] border-[#8A6B49] text-white"
-                                : "bg-white border-[#E2DDD5] text-[#1C1B19] hover:border-[#8A6B49]"
-                            }`}
-                          >
-                            <span>{item.title}</span>
-                            <span
-                              className={`tabular-nums text-[11px] ${
-                                active ? "text-white/85" : "text-[#8C8275]"
+                                  ? "bg-[var(--lumina-accent)] border-[var(--lumina-accent)] text-[var(--lumina-accent-fg)]"
+                                  : "bg-[var(--lumina-surface)] border-[var(--lumina-border)] text-[var(--lumina-ink)] hover:border-[var(--lumina-accent)]"
                               }`}
                             >
-                              ({count})
-                            </span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
+                              <span>{item.title}</span>
+                              <span
+                                className={`tabular-nums text-[11px] ${
+                                  active ? "opacity-85" : "text-[var(--lumina-muted)]"
+                                }`}
+                              >
+                                ({count})
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
 
-                  {activeMenuDimension === "mood" && (
-                    <div className="flex flex-nowrap sm:flex-wrap items-center gap-2 overflow-x-auto no-scrollbar pb-1 sm:pb-0 -mx-4 px-4 sm:mx-0 sm:px-0">
-                      {MOOD_MENUS.map((item) => {
-                        const matcher = (p: MomentPost) =>
-                          item.kind === "style"
-                            ? p.style === (item.value as CaptionStyle)
-                            : p.visualAnalysis.tone === item.value;
-                        const count = posts.filter(matcher).length;
-                        const active =
-                          selectedMenuItem?.dimension === "mood" &&
-                          selectedMenuItem.key === item.key;
-                        return (
-                          <button
-                            key={item.key}
-                            type="button"
-                            onClick={() =>
-                              setSelectedMenuItem(
+                    {activeMenuDimension === "mood" && (
+                      <div className="flex flex-nowrap sm:flex-wrap items-center gap-2 overflow-x-auto no-scrollbar pb-1 sm:pb-0 -mx-4 px-4 sm:mx-0 sm:px-0">
+                        {MOOD_MENUS.map((item) => {
+                          const matcher = (p: MomentPost) =>
+                            item.kind === "style"
+                              ? p.style === (item.value as CaptionStyle)
+                              : p.visualAnalysis.tone === item.value;
+                          const count = posts.filter(matcher).length;
+                          const active =
+                            selectedMenuItem?.dimension === "mood" &&
+                            selectedMenuItem.key === item.key;
+                          return (
+                            <button
+                              key={item.key}
+                              type="button"
+                              onClick={() =>
+                                setSelectedMenuItem(
+                                  active
+                                    ? null
+                                    : {
+                                        dimension: "mood",
+                                        key: item.key,
+                                        title: item.title,
+                                        subtitle: item.poeticSubtitle,
+                                        badgeText:
+                                          item.kind === "style"
+                                            ? `Phong cách · ${item.value}`
+                                            : `Ánh sáng · ${item.value}`,
+                                        predicate: matcher,
+                                      }
+                                )
+                              }
+                              className={`min-h-[42px] px-4 text-[12px] border transition-colors cursor-pointer inline-flex items-center gap-2 whitespace-nowrap shrink-0 ${
                                 active
-                                  ? null
-                                  : {
-                                      dimension: "mood",
-                                      key: item.key,
-                                      title: item.title,
-                                      subtitle: item.poeticSubtitle,
-                                      badgeText:
-                                        item.kind === "style"
-                                          ? `Phong cách · ${item.value}`
-                                          : `Ánh sáng · ${item.value}`,
-                                      predicate: matcher,
-                                    }
-                              )
-                            }
-                            className={`min-h-[42px] px-4 text-[12px] border transition-colors cursor-pointer inline-flex items-center gap-2 whitespace-nowrap shrink-0 ${
-                              active
-                                ? "bg-[#8A6B49] border-[#8A6B49] text-white"
-                                : "bg-white border-[#E2DDD5] text-[#1C1B19] hover:border-[#8A6B49]"
-                            }`}
-                          >
-                            <span>{item.title}</span>
-                            <span
-                              className={`tabular-nums text-[11px] ${
-                                active ? "text-white/85" : "text-[#8C8275]"
+                                  ? "bg-[var(--lumina-accent)] border-[var(--lumina-accent)] text-[var(--lumina-accent-fg)]"
+                                  : "bg-[var(--lumina-surface)] border-[var(--lumina-border)] text-[var(--lumina-ink)] hover:border-[var(--lumina-accent)]"
                               }`}
                             >
-                              ({count})
-                            </span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
+                              <span>{item.title}</span>
+                              <span
+                                className={`tabular-nums text-[11px] ${
+                                  active ? "opacity-85" : "text-[var(--lumina-muted)]"
+                                }`}
+                              >
+                                ({count})
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
                   </div>
                 )}
 
                 {/* Curated Active Menu Editorial Banner */}
                 {selectedMenuItem && (
-                  <div className="bg-white border border-[#E2DDD5] p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                  <div className="bg-[var(--lumina-surface)] border border-[var(--lumina-border)] p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                     <div className="space-y-1">
-                      <p className="text-[10px] tracking-[0.18em] uppercase text-[#8A6B49]">
+                      <p className="text-[10px] tracking-[0.18em] uppercase text-[var(--lumina-accent)]">
                         {selectedMenuItem.badgeText}
                       </p>
-                      <h3 className="font-serif text-[26px] sm:text-[30px] text-[#1C1B19] font-normal leading-tight">
+                      <h3 className="font-serif text-[26px] sm:text-[30px] text-[var(--lumina-ink)] font-normal leading-tight">
                         {selectedMenuItem.title}
                       </h3>
-                      <p className="text-[13px] text-[#8C8275]">
+                      <p className="text-[13px] text-[var(--lumina-muted)]">
                         {selectedMenuItem.subtitle}
                       </p>
                     </div>
@@ -1205,14 +1504,14 @@ export default function App() {
                           setActiveTab("menus");
                           window.scrollTo({ top: 0, behavior: "smooth" });
                         }}
-                        className="min-h-[40px] px-4 border border-[#E2DDD5] hover:border-[#8A6B49] text-[11px] tracking-[0.14em] uppercase text-[#1C1B19] transition-colors cursor-pointer whitespace-nowrap"
+                        className="min-h-[40px] px-4 border border-[var(--lumina-border)] hover:border-[var(--lumina-accent)] text-[11px] tracking-[0.14em] uppercase text-[var(--lumina-ink)] transition-colors cursor-pointer whitespace-nowrap"
                       >
                         Đổi menu
                       </button>
                       <button
                         type="button"
                         onClick={() => setSelectedMenuItem(null)}
-                        className="min-h-[40px] px-4 bg-[#1C1B19] hover:bg-[#8A6B49] text-white text-[11px] tracking-[0.14em] uppercase transition-colors cursor-pointer whitespace-nowrap"
+                        className="min-h-[40px] px-4 bg-[var(--lumina-btn-bg)] hover:bg-[var(--lumina-accent)] text-[var(--lumina-btn-fg)] hover:text-[var(--lumina-accent-fg)] text-[11px] tracking-[0.14em] uppercase transition-colors cursor-pointer whitespace-nowrap"
                       >
                         Xem tất cả
                       </button>
@@ -1222,10 +1521,10 @@ export default function App() {
 
                 {/* Active filter summary */}
                 {hasActiveFilters && (
-                  <div className="flex flex-wrap items-center justify-between gap-3 pt-2 text-[12px] text-[#8C8275]">
+                  <div className="lumina-no-print flex flex-wrap items-center justify-between gap-3 pt-2 text-[12px] text-[var(--lumina-muted)]">
                     <span>
                       Đang hiển thị{" "}
-                      <strong className="text-[#1C1B19] tabular-nums">
+                      <strong className="text-[var(--lumina-ink)] tabular-nums">
                         {filteredPosts.length}
                       </strong>{" "}
                       khoảnh khắc phù hợp
@@ -1233,7 +1532,7 @@ export default function App() {
                     <button
                       type="button"
                       onClick={resetAllFilters}
-                      className="min-h-[36px] text-[#8A6B49] hover:text-[#1C1B19] uppercase tracking-[0.12em] text-[11px] font-medium cursor-pointer"
+                      className="min-h-[36px] text-[var(--lumina-accent)] hover:text-[var(--lumina-ink)] uppercase tracking-[0.12em] text-[11px] font-medium cursor-pointer"
                     >
                       Xóa tất cả bộ lọc
                     </button>
@@ -1242,22 +1541,22 @@ export default function App() {
               </div>
 
               {firestoreError && (
-                <div className="bg-white border border-[#8B2E2E]/40 p-4 text-[13px] text-[#8B2E2E]">
+                <div className="bg-[var(--lumina-surface)] border border-[var(--lumina-error)]/40 p-4 text-[13px] text-[var(--lumina-error)]">
                   Không thể đọc dữ liệu Firestore: {firestoreError}
                 </div>
               )}
 
               {isLoadingMoments && cloudMoments.length === 0 ? (
-                <div className="py-12 flex items-center justify-center gap-3 text-[13px] text-[#8C8275]">
-                  <Loader2 className="w-5 h-5 animate-spin text-[#8A6B49]" />
+                <div className="py-12 flex items-center justify-center gap-3 text-[13px] text-[var(--lumina-muted)]">
+                  <Loader2 className="w-5 h-5 animate-spin text-[var(--lumina-accent)]" />
                   <span>Đang tải khoảnh khắc từ Firebase Firestore...</span>
                 </div>
               ) : filteredPosts.length === 0 ? (
-                <div className="bg-white border border-[#E2DDD5] p-10 sm:p-16 text-center space-y-4">
-                  <p className="font-serif text-[28px] text-[#1C1B19]">
+                <div className="bg-[var(--lumina-surface)] border border-[var(--lumina-border)] p-10 sm:p-16 text-center space-y-4">
+                  <p className="font-serif text-[28px] text-[var(--lumina-ink)]">
                     Chưa tìm thấy khoảnh khắc nào phù hợp
                   </p>
-                  <p className="text-[14px] text-[#8C8275] max-w-md mx-auto">
+                  <p className="text-[14px] text-[var(--lumina-muted)] max-w-md mx-auto">
                     Hãy thử thay đổi menu khoảnh khắc hoặc đặt lại bộ lọc hiện tại.
                   </p>
                   <div className="pt-2 flex flex-wrap justify-center gap-3">
@@ -1265,7 +1564,7 @@ export default function App() {
                       <button
                         type="button"
                         onClick={resetAllFilters}
-                        className="min-h-[44px] px-6 border border-[#E2DDD5] hover:border-[#1C1B19] text-[11px] tracking-[0.16em] uppercase cursor-pointer"
+                        className="min-h-[44px] px-6 border border-[var(--lumina-border)] hover:border-[var(--lumina-ink)] text-[11px] tracking-[0.16em] uppercase cursor-pointer"
                       >
                         Hiển thị tất cả
                       </button>
@@ -1274,7 +1573,7 @@ export default function App() {
                       <button
                         type="button"
                         onClick={() => setIsUploadOpen(true)}
-                        className="min-h-[44px] px-6 bg-[#1C1B19] hover:bg-[#8A6B49] text-white text-[11px] tracking-[0.16em] uppercase inline-flex items-center gap-2 cursor-pointer"
+                        className="min-h-[44px] px-6 bg-[var(--lumina-btn-bg)] hover:bg-[var(--lumina-accent)] text-[var(--lumina-btn-fg)] hover:text-[var(--lumina-accent-fg)] text-[11px] tracking-[0.16em] uppercase inline-flex items-center gap-2 cursor-pointer"
                       >
                         <Plus className="w-4 h-4" />
                         <span>Đăng ảnh mới</span>
@@ -1283,7 +1582,7 @@ export default function App() {
                       <button
                         type="button"
                         onClick={() => setIsAuthOpen(true)}
-                        className="min-h-[44px] px-6 bg-[#1C1B19] hover:bg-[#8A6B49] text-white text-[11px] tracking-[0.16em] uppercase inline-flex items-center gap-2 cursor-pointer"
+                        className="min-h-[44px] px-6 bg-[var(--lumina-btn-bg)] hover:bg-[var(--lumina-accent)] text-[var(--lumina-btn-fg)] hover:text-[var(--lumina-accent-fg)] text-[11px] tracking-[0.16em] uppercase inline-flex items-center gap-2 cursor-pointer"
                       >
                         <Lock className="w-4 h-4" />
                         <span>Đăng nhập Admin</span>
@@ -1292,13 +1591,29 @@ export default function App() {
                   </div>
                 </div>
               ) : (
-                <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 items-start">
+                <div
+                  className={
+                    appearancePrefs.layout === "masonry"
+                      ? "columns-1 lg:columns-2 gap-8"
+                      : appearancePrefs.layout === "timeline"
+                        ? "max-w-3xl mx-auto space-y-8 relative sm:pl-10 sm:border-l sm:border-[var(--lumina-border)]"
+                        : appearancePrefs.layout === "polaroid"
+                          ? "grid grid-cols-1 md:grid-cols-2 gap-10 items-start"
+                          : "grid grid-cols-1 lg:grid-cols-2 gap-8 items-start"
+                  }
+                >
                   {filteredPosts.map((post, idx) => (
                     <PostCard
                       key={post.id}
                       post={post}
                       revealIndex={idx}
-                      featured={idx === 0 && filteredPosts.length > 1}
+                      featured={
+                        appearancePrefs.layout === "editorial" &&
+                        idx === 0 &&
+                        filteredPosts.length > 1
+                      }
+                      layoutMode={appearancePrefs.layout}
+                      cardTilt={appearancePrefs.effects.cardTilt}
                       isAdmin={isAdmin}
                       isEditMode={isEditMode}
                       isFirebaseAdmin={isFirebaseAdmin}
@@ -1312,6 +1627,7 @@ export default function App() {
                         setLightboxInitialPhotoIndex(photoIdx);
                         setLightboxPost(target);
                       }}
+                      onOpenPostcard={(target) => setPostcardTarget(target)}
                       onCopySuccess={showToast}
                     />
                   ))}
@@ -1336,14 +1652,14 @@ export default function App() {
         )}
 
         {activeTab === "gallery" && (
-          <section className="max-w-7xl mx-auto px-4 sm:px-8 py-10 sm:py-14 space-y-8">
-            <div className="border-b border-[#E2DDD5] pb-6 flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+          <section className="max-w-7xl mx-auto px-4 sm:px-8 py-10 sm:py-14 space-y-8 relative z-10">
+            <div className="border-b border-[var(--lumina-border)] pb-6 flex flex-col sm:flex-row sm:items-end justify-between gap-4">
               <div className="flex flex-wrap items-end gap-3">
                 <div>
-                  <p className="text-[11px] tracking-[0.18em] uppercase text-[#8C8275] mb-1.5">
+                  <p className="text-[11px] tracking-[0.18em] uppercase text-[var(--lumina-muted)] mb-1.5">
                     {effectiveSiteContent.galleryKicker}
                   </p>
-                  <h2 className="font-serif text-[34px] sm:text-[42px] font-normal text-[#1C1B19] leading-tight">
+                  <h2 className="font-serif text-[34px] sm:text-[42px] font-normal text-[var(--lumina-ink)] leading-tight">
                     {effectiveSiteContent.galleryTitle} ({savedPosts.length})
                   </h2>
                 </div>
@@ -1352,7 +1668,7 @@ export default function App() {
                   <button
                     type="button"
                     onClick={() => openSiteEditor("sections")}
-                    className="min-h-[36px] px-3 border border-[#8A6B49] bg-white text-[#8A6B49] hover:bg-[#8A6B49] hover:text-white text-[10px] tracking-[0.14em] uppercase inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                    className="min-h-[36px] px-3 border border-[var(--lumina-accent)] bg-[var(--lumina-surface)] text-[var(--lumina-accent)] hover:bg-[var(--lumina-accent)] hover:text-[var(--lumina-accent-fg)] text-[10px] tracking-[0.14em] uppercase inline-flex items-center gap-1.5 transition-colors cursor-pointer"
                   >
                     <Pencil className="w-3 h-3" />
                     <span>Sửa tiêu đề</span>
@@ -1363,26 +1679,26 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setActiveTab("feed")}
-                className="min-h-[44px] px-5 border border-[#E2DDD5] bg-white hover:border-[#1C1B19] text-[11px] tracking-[0.16em] uppercase text-[#1C1B19] transition-colors cursor-pointer self-start sm:self-auto"
+                className="min-h-[44px] px-5 border border-[var(--lumina-border)] bg-[var(--lumina-surface)] hover:border-[var(--lumina-ink)] text-[11px] tracking-[0.16em] uppercase text-[var(--lumina-ink)] transition-colors cursor-pointer self-start sm:self-auto"
               >
                 Quay lại bảng tin
               </button>
             </div>
 
             {savedPosts.length === 0 ? (
-              <div className="bg-white border border-[#E2DDD5] p-10 sm:p-16 text-center space-y-4">
-                <Bookmark className="w-8 h-8 mx-auto text-[#8A6B49] stroke-[1.5]" />
-                <h3 className="font-serif text-[28px] text-[#1C1B19]">
+              <div className="bg-[var(--lumina-surface)] border border-[var(--lumina-border)] p-10 sm:p-16 text-center space-y-4">
+                <Bookmark className="w-8 h-8 mx-auto text-[var(--lumina-accent)] stroke-[1.5]" />
+                <h3 className="font-serif text-[28px] text-[var(--lumina-ink)]">
                   Bộ sưu tập của bạn đang trống
                 </h3>
-                <p className="text-[14px] text-[#8C8275] max-w-md mx-auto leading-relaxed">
+                <p className="text-[14px] text-[var(--lumina-muted)] max-w-md mx-auto leading-relaxed">
                   Nhấn biểu tượng lưu (dấu trang) ở bất kỳ khoảnh khắc nào trên Bảng tin để lưu
                   vào không gian trưng bày riêng tư này.
                 </p>
                 <button
                   type="button"
                   onClick={() => setActiveTab("feed")}
-                  className="min-h-[44px] px-6 bg-[#1C1B19] hover:bg-[#8A6B49] text-white text-[11px] tracking-[0.16em] uppercase transition-colors cursor-pointer"
+                  className="min-h-[44px] px-6 bg-[var(--lumina-btn-bg)] hover:bg-[var(--lumina-accent)] text-[var(--lumina-btn-fg)] hover:text-[var(--lumina-accent-fg)] text-[11px] tracking-[0.16em] uppercase transition-colors cursor-pointer"
                 >
                   Khám phá bảng tin
                 </button>
@@ -1394,6 +1710,8 @@ export default function App() {
                     key={post.id}
                     post={post}
                     revealIndex={idx}
+                    layoutMode={appearancePrefs.layout}
+                    cardTilt={appearancePrefs.effects.cardTilt}
                     isAdmin={isAdmin}
                     isEditMode={isEditMode}
                     isFirebaseAdmin={isFirebaseAdmin}
@@ -1407,6 +1725,7 @@ export default function App() {
                       setLightboxInitialPhotoIndex(photoIdx);
                       setLightboxPost(target);
                     }}
+                    onOpenPostcard={(target) => setPostcardTarget(target)}
                     onCopySuccess={showToast}
                   />
                 ))}
@@ -1428,10 +1747,10 @@ export default function App() {
       </main>
 
       {/* Architectural Footer */}
-      <footer className="border-t border-[#E2DDD5] bg-white mt-auto">
-        <div className="max-w-7xl mx-auto px-4 sm:px-8 py-8 flex flex-col sm:flex-row items-center justify-between gap-4 text-[12px] text-[#8C8275]">
+      <footer className="border-t border-[var(--lumina-border)] bg-[var(--lumina-surface)] mt-auto relative z-10">
+        <div className="max-w-7xl mx-auto px-4 sm:px-8 py-8 flex flex-col sm:flex-row items-center justify-between gap-4 text-[12px] text-[var(--lumina-muted)]">
           <div className="flex items-center gap-2.5">
-            <span className="font-serif text-[20px] text-[#1C1B19]">
+            <span className="font-serif text-[20px] text-[var(--lumina-ink)]">
               {effectiveSiteContent.brandName}
             </span>
             <span aria-hidden="true">·</span>
@@ -1443,7 +1762,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => openSiteEditor("footer")}
-                className="min-h-[34px] px-3 border border-[#8A6B49] bg-white text-[#8A6B49] hover:bg-[#8A6B49] hover:text-white text-[10px] tracking-[0.14em] uppercase inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                className="min-h-[34px] px-3 border border-[var(--lumina-accent)] bg-[var(--lumina-surface)] text-[var(--lumina-accent)] hover:bg-[var(--lumina-accent)] hover:text-[var(--lumina-accent-fg)] text-[10px] tracking-[0.14em] uppercase inline-flex items-center gap-1.5 transition-colors cursor-pointer"
               >
                 <Pencil className="w-3 h-3" />
                 <span>Sửa chân trang</span>
@@ -1456,7 +1775,7 @@ export default function App() {
       {/* Mobile Thumb-Zone Bottom Sheet for Menu & Lọc */}
       {isFilterDrawerOpen && (
         <div
-          className="sm:hidden fixed inset-0 z-50 bg-[#1C1B19]/65 backdrop-blur-xs flex items-end"
+          className="sm:hidden fixed inset-0 z-50 bg-black/65 backdrop-blur-xs flex items-end"
           role="dialog"
           aria-modal="true"
           aria-label="Bộ lọc và chuyên mục khoảnh khắc"
@@ -1464,14 +1783,14 @@ export default function App() {
             if (e.target === e.currentTarget) setIsFilterDrawerOpen(false);
           }}
         >
-          <div className="lumina-modal-panel w-full max-h-[84dvh] bg-white border-t border-[#E2DDD5] rounded-t-2xl flex flex-col overflow-hidden">
-            <div className="w-10 h-1 bg-[#E2DDD5] rounded-full mx-auto mt-2.5 shrink-0" />
-            <div className="px-4 py-3 border-b border-[#E2DDD5] bg-[#FAF9F6] flex items-center justify-between gap-3 shrink-0">
+          <div className="lumina-modal-panel w-full max-h-[84dvh] bg-[var(--lumina-surface)] border-t border-[var(--lumina-border)] rounded-t-2xl flex flex-col overflow-hidden">
+            <div className="w-10 h-1 bg-[var(--lumina-border)] rounded-full mx-auto mt-2.5 shrink-0" />
+            <div className="px-4 py-3 border-b border-[var(--lumina-border)] bg-[var(--lumina-surface-alt)] flex items-center justify-between gap-3 shrink-0">
               <div>
-                <p className="text-[10px] tracking-[0.18em] uppercase text-[#8C8275]">
+                <p className="text-[10px] tracking-[0.18em] uppercase text-[var(--lumina-muted)]">
                   Điều hướng nhanh
                 </p>
-                <h3 className="font-serif text-[22px] text-[#1C1B19] leading-tight">
+                <h3 className="font-serif text-[22px] text-[var(--lumina-ink)] leading-tight">
                   Menu &amp; Lọc khoảnh khắc
                 </h3>
               </div>
@@ -1480,7 +1799,7 @@ export default function App() {
                   <button
                     type="button"
                     onClick={resetAllFilters}
-                    className="min-h-[40px] px-2.5 text-[11px] uppercase tracking-[0.12em] text-[#8A6B49] font-medium cursor-pointer"
+                    className="min-h-[40px] px-2.5 text-[11px] uppercase tracking-[0.12em] text-[var(--lumina-accent)] font-medium cursor-pointer"
                   >
                     Đặt lại
                   </button>
@@ -1489,7 +1808,7 @@ export default function App() {
                   type="button"
                   onClick={() => setIsFilterDrawerOpen(false)}
                   aria-label="Đóng bảng lọc"
-                  className="min-h-[44px] min-w-[44px] flex items-center justify-center text-[#8C8275] hover:text-[#1C1B19] cursor-pointer"
+                  className="min-h-[44px] min-w-[44px] flex items-center justify-center text-[var(--lumina-muted)] hover:text-[var(--lumina-ink)] cursor-pointer"
                 >
                   <X className="w-5 h-5" />
                 </button>
@@ -1541,8 +1860,8 @@ export default function App() {
                       }}
                       className={`min-h-[42px] px-3.5 text-[11px] font-medium tracking-[0.12em] uppercase border transition-colors cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
                         isActive
-                          ? "bg-[#1C1B19] border-[#1C1B19] text-white"
-                          : "bg-[#FAF9F6] border-[#E2DDD5] text-[#1C1B19]"
+                          ? "bg-[var(--lumina-btn-bg)] border-[var(--lumina-btn-bg)] text-[var(--lumina-btn-fg)]"
+                          : "bg-[var(--lumina-surface-alt)] border-[var(--lumina-border)] text-[var(--lumina-ink)]"
                       }`}
                     >
                       {dim.icon}
@@ -1568,8 +1887,8 @@ export default function App() {
                         }}
                         className={`min-h-[46px] px-3.5 text-[12px] tracking-[0.1em] uppercase border transition-colors cursor-pointer ${
                           active
-                            ? "bg-[#8A6B49] border-[#8A6B49] text-white"
-                            : "bg-white border-[#E2DDD5] text-[#1C1B19]"
+                            ? "bg-[var(--lumina-accent)] border-[var(--lumina-accent)] text-[var(--lumina-accent-fg)]"
+                            : "bg-[var(--lumina-surface)] border-[var(--lumina-border)] text-[var(--lumina-ink)]"
                         }`}
                       >
                         {mood}
@@ -1609,14 +1928,14 @@ export default function App() {
                         }
                         className={`w-full min-h-[48px] px-4 text-[13px] border transition-colors cursor-pointer flex items-center justify-between gap-2 ${
                           active
-                            ? "bg-[#8A6B49] border-[#8A6B49] text-white"
-                            : "bg-white border-[#E2DDD5] text-[#1C1B19]"
+                            ? "bg-[var(--lumina-accent)] border-[var(--lumina-accent)] text-[var(--lumina-accent-fg)]"
+                            : "bg-[var(--lumina-surface)] border-[var(--lumina-border)] text-[var(--lumina-ink)]"
                         }`}
                       >
                         <span>{item.title}</span>
                         <span
                           className={`tabular-nums text-[12px] ${
-                            active ? "text-white/85" : "text-[#8C8275]"
+                            active ? "opacity-85" : "text-[var(--lumina-muted)]"
                           }`}
                         >
                           {count} bài
@@ -1656,14 +1975,14 @@ export default function App() {
                         }
                         className={`min-h-[48px] px-3.5 text-[12px] border transition-colors cursor-pointer flex items-center justify-between gap-2 ${
                           active
-                            ? "bg-[#8A6B49] border-[#8A6B49] text-white"
-                            : "bg-white border-[#E2DDD5] text-[#1C1B19]"
+                            ? "bg-[var(--lumina-accent)] border-[var(--lumina-accent)] text-[var(--lumina-accent-fg)]"
+                            : "bg-[var(--lumina-surface)] border-[var(--lumina-border)] text-[var(--lumina-ink)]"
                         }`}
                       >
                         <span className="truncate">{item.title}</span>
                         <span
                           className={`tabular-nums text-[11px] shrink-0 ${
-                            active ? "text-white/85" : "text-[#8C8275]"
+                            active ? "opacity-85" : "text-[var(--lumina-muted)]"
                           }`}
                         >
                           ({count})
@@ -1704,14 +2023,14 @@ export default function App() {
                         }
                         className={`w-full min-h-[48px] px-4 text-[13px] border transition-colors cursor-pointer flex items-center justify-between gap-2 ${
                           active
-                            ? "bg-[#8A6B49] border-[#8A6B49] text-white"
-                            : "bg-white border-[#E2DDD5] text-[#1C1B19]"
+                            ? "bg-[var(--lumina-accent)] border-[var(--lumina-accent)] text-[var(--lumina-accent-fg)]"
+                            : "bg-[var(--lumina-surface)] border-[var(--lumina-border)] text-[var(--lumina-ink)]"
                         }`}
                       >
                         <span className="truncate">{item.title}</span>
                         <span
                           className={`tabular-nums text-[12px] shrink-0 ${
-                            active ? "text-white/85" : "text-[#8C8275]"
+                            active ? "opacity-85" : "text-[var(--lumina-muted)]"
                           }`}
                         >
                           {count} bài
@@ -1756,14 +2075,14 @@ export default function App() {
                         }
                         className={`w-full min-h-[48px] px-4 text-[13px] border transition-colors cursor-pointer flex items-center justify-between gap-2 ${
                           active
-                            ? "bg-[#8A6B49] border-[#8A6B49] text-white"
-                            : "bg-white border-[#E2DDD5] text-[#1C1B19]"
+                            ? "bg-[var(--lumina-accent)] border-[var(--lumina-accent)] text-[var(--lumina-accent-fg)]"
+                            : "bg-[var(--lumina-surface)] border-[var(--lumina-border)] text-[var(--lumina-ink)]"
                         }`}
                       >
                         <span className="truncate">{item.title}</span>
                         <span
                           className={`tabular-nums text-[12px] shrink-0 ${
-                            active ? "text-white/85" : "text-[#8C8275]"
+                            active ? "opacity-85" : "text-[var(--lumina-muted)]"
                           }`}
                         >
                           {count} bài
@@ -1775,7 +2094,7 @@ export default function App() {
               )}
             </div>
 
-            <div className="shrink-0 p-4 border-t border-[#E2DDD5] bg-[#FAF9F6] pb-safe flex items-center gap-2.5">
+            <div className="shrink-0 p-4 border-t border-[var(--lumina-border)] bg-[var(--lumina-surface-alt)] pb-safe flex items-center gap-2.5">
               <button
                 type="button"
                 onClick={() => {
@@ -1783,14 +2102,14 @@ export default function App() {
                   setActiveTab("menus");
                   window.scrollTo({ top: 0, behavior: "smooth" });
                 }}
-                className="min-h-[46px] px-4 border border-[#E2DDD5] bg-white text-[#8A6B49] text-[11px] font-medium tracking-[0.12em] uppercase whitespace-nowrap cursor-pointer"
+                className="min-h-[46px] px-4 border border-[var(--lumina-border)] bg-[var(--lumina-surface)] text-[var(--lumina-accent)] text-[11px] font-medium tracking-[0.12em] uppercase whitespace-nowrap cursor-pointer"
               >
                 Thư viện
               </button>
               <button
                 type="button"
                 onClick={() => setIsFilterDrawerOpen(false)}
-                className="flex-1 min-h-[46px] px-5 bg-[#1C1B19] active:bg-[#8A6B49] text-white text-[11px] font-medium tracking-[0.16em] uppercase cursor-pointer"
+                className="flex-1 min-h-[46px] px-5 bg-[var(--lumina-btn-bg)] active:bg-[var(--lumina-accent)] text-[var(--lumina-btn-fg)] text-[11px] font-medium tracking-[0.16em] uppercase cursor-pointer"
               >
                 Xem <span className="tabular-nums">{filteredPosts.length}</span> khoảnh khắc
               </button>
@@ -1805,7 +2124,7 @@ export default function App() {
           type="button"
           onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}
           aria-label="Cuộn lên đầu trang"
-          className="fixed right-4 sm:right-8 bottom-[calc(4.5rem+env(safe-area-inset-bottom,0px))] md:bottom-8 z-30 w-12 h-12 bg-[#1C1B19] hover:bg-[#8A6B49] text-white rounded-full flex items-center justify-center shadow-lg transition-colors cursor-pointer"
+          className="lumina-no-print fixed right-4 sm:right-8 bottom-[calc(4.5rem+env(safe-area-inset-bottom,0px))] md:bottom-8 z-30 w-12 h-12 bg-[var(--lumina-btn-bg)] hover:bg-[var(--lumina-accent)] text-[var(--lumina-btn-fg)] rounded-full flex items-center justify-center shadow-lg transition-colors cursor-pointer"
         >
           <svg
             className="absolute inset-0 w-12 h-12 -rotate-90 pointer-events-none"
@@ -1843,7 +2162,7 @@ export default function App() {
         <div
           role="status"
           aria-live="polite"
-          className="fixed left-1/2 -translate-x-1/2 bottom-[calc(4.5rem+env(safe-area-inset-bottom,0px))] md:bottom-8 z-50 bg-[#1C1B19] text-white px-5 py-3 text-[12px] tracking-[0.04em] border border-[#8A6B49] shadow-xl max-w-[90vw] text-center"
+          className="lumina-no-print fixed left-1/2 -translate-x-1/2 bottom-[calc(4.5rem+env(safe-area-inset-bottom,0px))] md:bottom-8 z-50 bg-[var(--lumina-btn-bg)] text-[var(--lumina-btn-fg)] px-5 py-3 text-[12px] tracking-[0.04em] border border-[var(--lumina-accent)] shadow-xl max-w-[90vw] text-center"
         >
           {toastMessage}
         </div>
@@ -1939,6 +2258,13 @@ export default function App() {
             initialPhotoIndex={lightboxInitialPhotoIndex}
             currentIndex={safeIndex}
             totalCount={lightboxCollection.length}
+            lightboxGlow={appearancePrefs.effects.lightboxGlow}
+            ambientSound={ambientSound}
+            onChangeAmbientSound={handleChangeAmbientSound}
+            onOpenPostcard={(target) => {
+              setLightboxPost(null);
+              setPostcardTarget(target);
+            }}
             onPrev={() => {
               if (lightboxCollection.length <= 1) return;
               const prevIdx =
@@ -1957,6 +2283,27 @@ export default function App() {
           />
         );
       })()}
+
+      <AppearanceStudioModal
+        isOpen={isAppearanceOpen}
+        preferences={appearancePrefs}
+        ambientSound={ambientSound}
+        ambientVolume={ambientVolume}
+        postsCount={posts.length}
+        onChangePreferences={setAppearancePrefs}
+        onChangeAmbientSound={handleChangeAmbientSound}
+        onChangeAmbientVolume={handleChangeAmbientVolume}
+        onExportBackupJson={handleExportBackupJson}
+        onPrintBook={handlePrintBook}
+        onClose={() => setIsAppearanceOpen(false)}
+      />
+
+      <PostcardModal
+        post={postcardTarget}
+        brandName={effectiveSiteContent.brandName}
+        onClose={() => setPostcardTarget(null)}
+        onNotify={showToast}
+      />
 
       <ConfirmDeleteModal
         isOpen={Boolean(postToDelete)}

@@ -12,6 +12,7 @@ import {
   Trash2,
   Star,
   Music2,
+  Wand2,
 } from "lucide-react";
 import {
   CaptionStyle,
@@ -31,6 +32,10 @@ import {
   createMomentInFirestore,
   resolveMomentMediaForSave,
 } from "../services/momentService";
+import {
+  checkAiServerHealth,
+  requestAnalyzeImages,
+} from "../services/aiService";
 import { LocationAndTimeFields } from "./LocationAndTimeFields";
 import { AiRewriteBar } from "./AiRewriteBar";
 
@@ -97,6 +102,9 @@ export const UploadModal: React.FC<UploadModalProps> = ({
   const [detectedContext, setDetectedContext] =
     useState<DetectedContext>("Đời thường");
 
+  const [autoGenerateAI, setAutoGenerateAI] = useState(true);
+  const [customAiNote, setCustomAiNote] = useState("");
+  const [aiServerReady, setAiServerReady] = useState<boolean | null>(null);
   const [suggestions, setSuggestions] = useState<string[]>([]);
   const [selectedSuggestionIndex, setSelectedSuggestionIndex] =
     useState<number>(0);
@@ -117,6 +125,7 @@ export const UploadModal: React.FC<UploadModalProps> = ({
   const [isCompressing, setIsCompressing] = useState(false);
   const [isAnalyzingAI, setIsAnalyzingAI] = useState(false);
   const [isPublishing, setIsPublishing] = useState(false);
+  const [aiErrorMessage, setAiErrorMessage] = useState<string>("");
   const [errorMessage, setErrorMessage] = useState<string>("");
   const [variationSeed, setVariationSeed] = useState<number>(0);
 
@@ -127,6 +136,9 @@ export const UploadModal: React.FC<UploadModalProps> = ({
       if (e.key === "Escape") onClose();
     };
     window.addEventListener("keydown", onKeyDown);
+    checkAiServerHealth().then((h) =>
+      setAiServerReady(h.available && h.hasApiKey)
+    );
     return () => {
       document.body.style.overflow = "";
       window.removeEventListener("keydown", onKeyDown);
@@ -147,6 +159,8 @@ export const UploadModal: React.FC<UploadModalProps> = ({
     setAiPhotoStory("");
     setAiSoundtrackMood("");
     setAiDetectedTime(null);
+    setCustomAiNote("");
+    setAiErrorMessage("");
     setErrorMessage("");
     setVariationSeed(0);
     setSelectedStyle("Thơ mộng");
@@ -160,7 +174,7 @@ export const UploadModal: React.FC<UploadModalProps> = ({
     onClose();
   };
 
-  const buildStaticFallbackSuggestions = (
+  const applyManualTemplates = (
     style: CaptionStyle,
     context: ContextCategory,
     count = 1
@@ -192,7 +206,9 @@ export const UploadModal: React.FC<UploadModalProps> = ({
     setSuggestions(byStyle[style]);
     setSelectedSuggestionIndex(0);
     setCaptionText(byStyle[style][0]);
-    setHashtagsText("#lumina #nhatkykhoanhkhac #doithuong");
+    if (!hashtagsText.trim()) {
+      setHashtagsText("#lumina #nhatkykhoanhkhac #doithuong");
+    }
     setDetectedContext(ctx);
   };
 
@@ -206,51 +222,28 @@ export const UploadModal: React.FC<UploadModalProps> = ({
 
     const token = await getAuthToken();
     if (!token) {
-      buildStaticFallbackSuggestions(style, context, imgUrls.length);
+      setAiErrorMessage(
+        "Cần phiên đăng nhập Admin (máy chủ Node.js hoặc Firebase đã xác minh) để gọi Gemini Vision AI. Bạn có thể đăng nhập lại hoặc chèn gợi ý viết sẵn."
+      );
       return;
     }
 
     setIsAnalyzingAI(true);
+    setAiErrorMessage("");
     setErrorMessage("");
 
     try {
-      const response = await fetch("/api/analyze-image", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({
+      const payload = await requestAnalyzeImages(
+        {
           imagesBase64: imgUrls.slice(0, 6),
-          mimeType: "image/jpeg",
           style,
           context,
-          locationHint: locationLabel.trim() || undefined,
+          locationHint: locationLabel,
+          customNote: customAiNote,
           variationSeed: seed,
-        }),
-      });
-
-      const contentType = response.headers.get("content-type") || "";
-      if (!contentType.includes("application/json")) {
-        buildStaticFallbackSuggestions(style, context, imgUrls.length);
-        return;
-      }
-
-      const payload = (await response.json()) as {
-        captions?: string[];
-        hashtags?: string[];
-        detectedContext?: DetectedContext;
-        detectedTimeOfDay?: TimeOfDayKey;
-        suggestedLocation?: string;
-        photoStory?: string;
-        soundtrackMood?: string;
-        visualNote?: string;
-        error?: string;
-      };
-
-      if (!response.ok) {
-        throw new Error(payload.error || "Không thể kết nối máy chủ AI.");
-      }
+        },
+        token
+      );
 
       const nextCaptions = payload.captions ?? [];
       if (nextCaptions.length === 0) {
@@ -265,9 +258,11 @@ export const UploadModal: React.FC<UploadModalProps> = ({
       if (payload.detectedContext) {
         setDetectedContext(payload.detectedContext);
       }
-
       if (payload.detectedTimeOfDay) {
         setAiDetectedTime(payload.detectedTimeOfDay);
+        setSelectedTimeOfDay((curr) =>
+          curr === "auto" ? payload.detectedTimeOfDay : curr
+        );
       }
       if (payload.suggestedLocation) {
         setAiSuggestedLocation(payload.suggestedLocation);
@@ -278,7 +273,6 @@ export const UploadModal: React.FC<UploadModalProps> = ({
       if (payload.soundtrackMood) {
         setAiSoundtrackMood(payload.soundtrackMood);
       }
-
       if (payload.visualNote) {
         setVisualAnalysis((prev) =>
           prev ? { ...prev, visualNote: payload.visualNote } : prev
@@ -286,9 +280,10 @@ export const UploadModal: React.FC<UploadModalProps> = ({
       }
     } catch (err: unknown) {
       const msg =
-        err instanceof Error ? err.message : "Đã xảy ra lỗi khi phân tích ảnh.";
-      setErrorMessage(msg);
-      buildStaticFallbackSuggestions(style, context, imgUrls.length);
+        err instanceof Error
+          ? err.message
+          : "Đã xảy ra lỗi khi phân tích ảnh qua Gemini Vision.";
+      setAiErrorMessage(msg);
     } finally {
       setIsAnalyzingAI(false);
     }
@@ -313,6 +308,7 @@ export const UploadModal: React.FC<UploadModalProps> = ({
 
     const toProcess = incomingFiles.slice(0, remainingSlots);
     setErrorMessage("");
+    setAiErrorMessage("");
     setIsCompressing(true);
 
     try {
@@ -337,12 +333,14 @@ export const UploadModal: React.FC<UploadModalProps> = ({
       setVisualAnalysis(visuals);
       setIsCompressing(false);
 
-      await requestGeminiCaptions(
-        allUrls,
-        selectedStyle,
-        selectedContext,
-        variationSeed
-      );
+      if (autoGenerateAI) {
+        await requestGeminiCaptions(
+          allUrls,
+          selectedStyle,
+          selectedContext,
+          variationSeed
+        );
+      }
     } catch (err: unknown) {
       setIsCompressing(false);
       setErrorMessage(
@@ -374,6 +372,7 @@ export const UploadModal: React.FC<UploadModalProps> = ({
       setVisualAnalysis(null);
       setSuggestions([]);
       setCaptionText("");
+      setAiErrorMessage("");
       return;
     }
     setActivePhotoIndex((curr) =>
@@ -410,7 +409,7 @@ export const UploadModal: React.FC<UploadModalProps> = ({
 
   const handleStyleChange = (style: CaptionStyle) => {
     setSelectedStyle(style);
-    if (photos.length > 0) {
+    if (photos.length > 0 && autoGenerateAI) {
       const nextSeed = variationSeed + 1;
       setVariationSeed(nextSeed);
       requestGeminiCaptions(
@@ -424,7 +423,7 @@ export const UploadModal: React.FC<UploadModalProps> = ({
 
   const handleContextChange = (context: ContextCategory) => {
     setSelectedContext(context);
-    if (photos.length > 0) {
+    if (photos.length > 0 && autoGenerateAI) {
       const nextSeed = variationSeed + 1;
       setVariationSeed(nextSeed);
       requestGeminiCaptions(
@@ -538,7 +537,7 @@ export const UploadModal: React.FC<UploadModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-[#1C1B19]/65 backdrop-blur-xs flex items-end sm:items-center justify-center sm:p-6"
+      className="fixed inset-0 z-50 bg-black/65 backdrop-blur-xs flex items-end sm:items-center justify-center sm:p-6"
       role="dialog"
       aria-modal="true"
       aria-labelledby="upload-modal-title"
@@ -546,17 +545,17 @@ export const UploadModal: React.FC<UploadModalProps> = ({
         if (e.target === e.currentTarget) handleClose();
       }}
     >
-      <div className="lumina-modal-panel w-full max-w-4xl max-h-[92dvh] sm:max-h-[94vh] bg-white border border-[#E2DDD5] rounded-t-2xl sm:rounded-none flex flex-col overflow-hidden">
-        <div className="sm:hidden w-10 h-1 bg-[#E2DDD5] rounded-full mx-auto mt-2.5 shrink-0" />
+      <div className="lumina-modal-panel w-full max-w-4xl max-h-[92dvh] sm:max-h-[94vh] bg-[var(--lumina-surface)] text-[var(--lumina-ink)] border border-[var(--lumina-border)] rounded-t-2xl sm:rounded-none flex flex-col overflow-hidden">
+        <div className="sm:hidden w-10 h-1 bg-[var(--lumina-border)] rounded-full mx-auto mt-2.5 shrink-0" />
         {/* Modal Header */}
-        <div className="px-4 sm:px-7 py-3 sm:py-4 border-b border-[#E2DDD5] flex items-center justify-between gap-4 shrink-0 bg-[#FAF9F6]">
+        <div className="px-4 sm:px-7 py-3 sm:py-4 border-b border-[var(--lumina-border)] flex items-center justify-between gap-4 shrink-0 bg-[var(--lumina-surface-alt)]">
           <div>
-            <p className="text-[10px] tracking-[0.18em] uppercase text-[#8C8275]">
+            <p className="text-[10px] tracking-[0.18em] uppercase text-[var(--lumina-muted)]">
               Phòng tối Lumina · Đa ảnh &amp; Gemini Vision
             </p>
             <h2
               id="upload-modal-title"
-              className="font-serif text-[23px] sm:text-[30px] font-normal text-[#1C1B19] leading-tight"
+              className="font-serif text-[23px] sm:text-[30px] font-normal text-[var(--lumina-ink)] leading-tight"
             >
               Ghi lại khoảnh khắc mới
             </h2>
@@ -565,7 +564,7 @@ export const UploadModal: React.FC<UploadModalProps> = ({
             type="button"
             onClick={handleClose}
             aria-label="Đóng cửa sổ đăng ảnh"
-            className="min-h-[44px] min-w-[44px] flex items-center justify-center text-[#8C8275] hover:text-[#1C1B19] cursor-pointer"
+            className="min-h-[44px] min-w-[44px] flex items-center justify-center text-[var(--lumina-muted)] hover:text-[var(--lumina-ink)] cursor-pointer"
           >
             <X className="w-5 h-5" />
           </button>
@@ -577,7 +576,6 @@ export const UploadModal: React.FC<UploadModalProps> = ({
           onSubmit={handlePublishSubmit}
           className="flex-1 overflow-y-auto p-4 sm:p-7 space-y-5 sm:space-y-6"
         >
-          {/* Hidden inputs for multi-select gallery & mobile camera */}
           <input
             ref={fileInputRef}
             type="file"
@@ -606,24 +604,24 @@ export const UploadModal: React.FC<UploadModalProps> = ({
               onDrop={handleDrop}
               className={`border border-dashed p-7 sm:p-12 text-center transition-colors ${
                 isDragging
-                  ? "border-[#8A6B49] bg-[#F5F3EF]"
-                  : "border-[#C9C2B8] bg-[#FAF9F6]"
+                  ? "border-[var(--lumina-accent)] bg-[var(--lumina-bg)]"
+                  : "border-[var(--lumina-border)] bg-[var(--lumina-surface-alt)]"
               }`}
             >
               {isCompressing ? (
-                <div className="py-6 flex flex-col items-center gap-3 text-[#8C8275]">
-                  <Loader2 className="w-7 h-7 animate-spin text-[#8A6B49]" />
-                  <p className="text-[13px] text-[#1C1B19]">
+                <div className="py-6 flex flex-col items-center gap-3 text-[var(--lumina-muted)]">
+                  <Loader2 className="w-7 h-7 animate-spin text-[var(--lumina-accent)]" />
+                  <p className="text-[13px] text-[var(--lumina-ink)]">
                     Đang tối ưu kích thước bộ ảnh (tối đa 1200px · JPEG 0.8)...
                   </p>
                 </div>
               ) : (
                 <>
-                  <Upload className="w-8 h-8 mx-auto mb-3 text-[#8A6B49] stroke-[1.5]" />
-                  <h3 className="font-serif text-[24px] text-[#1C1B19] mb-2">
+                  <Upload className="w-8 h-8 mx-auto mb-3 text-[var(--lumina-accent)] stroke-[1.5]" />
+                  <h3 className="font-serif text-[24px] text-[var(--lumina-ink)] mb-2">
                     Kéo thả một hoặc nhiều bức ảnh vào đây
                   </h3>
-                  <p className="text-[13px] text-[#8C8275] max-w-md mx-auto mb-6 leading-relaxed">
+                  <p className="text-[13px] text-[var(--lumina-muted)] max-w-md mx-auto mb-6 leading-relaxed">
                     Hỗ trợ chọn tối đa {MAX_PHOTOS} ảnh cùng lúc. Gemini Vision sẽ quan sát toàn bộ
                     chuỗi khung hình để gợi ý caption tiếng Việt liên kết mượt mà.
                   </p>
@@ -632,7 +630,7 @@ export const UploadModal: React.FC<UploadModalProps> = ({
                     <button
                       type="button"
                       onClick={() => fileInputRef.current?.click()}
-                      className="min-h-[48px] sm:min-h-[44px] px-6 bg-[#1C1B19] hover:bg-[#8A6B49] text-white text-[11px] font-medium tracking-[0.16em] uppercase inline-flex items-center justify-center gap-2 transition-colors cursor-pointer active:scale-95"
+                      className="min-h-[48px] sm:min-h-[44px] px-6 bg-[var(--lumina-btn-bg)] hover:bg-[var(--lumina-accent)] text-[var(--lumina-btn-fg)] hover:text-[var(--lumina-accent-fg)] text-[11px] font-medium tracking-[0.16em] uppercase inline-flex items-center justify-center gap-2 transition-colors cursor-pointer active:scale-95"
                     >
                       <Upload className="w-4 h-4" />
                       <span>Chọn nhiều ảnh</span>
@@ -641,7 +639,7 @@ export const UploadModal: React.FC<UploadModalProps> = ({
                     <button
                       type="button"
                       onClick={() => cameraInputRef.current?.click()}
-                      className="min-h-[48px] sm:min-h-[44px] px-6 border border-[#E2DDD5] bg-white hover:border-[#1C1B19] text-[#1C1B19] text-[11px] font-medium tracking-[0.16em] uppercase inline-flex items-center justify-center gap-2 transition-colors cursor-pointer active:scale-95"
+                      className="min-h-[48px] sm:min-h-[44px] px-6 border border-[var(--lumina-border)] bg-[var(--lumina-surface)] hover:border-[var(--lumina-accent)] text-[var(--lumina-ink)] text-[11px] font-medium tracking-[0.16em] uppercase inline-flex items-center justify-center gap-2 transition-colors cursor-pointer active:scale-95"
                     >
                       <Camera className="w-4 h-4" />
                       <span>Chụp ảnh ngay</span>
@@ -652,9 +650,9 @@ export const UploadModal: React.FC<UploadModalProps> = ({
             </div>
           ) : (
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-              {/* Left Column: Multi-Photo Preview + Thumbnails + Visual Analysis */}
-              <div className="lg:col-span-5 border border-[#E2DDD5] bg-white">
-                <div className="aspect-[4/3] bg-[#ECE8E0] overflow-hidden relative">
+              {/* Left Column: Multi-Photo Preview + Thumbnails */}
+              <div className="lg:col-span-5 border border-[var(--lumina-border)] bg-[var(--lumina-surface)]">
+                <div className="aspect-[4/3] bg-[var(--lumina-surface-muted)] overflow-hidden relative">
                   {activePhoto && (
                     <img
                       src={activePhoto.dataUrl}
@@ -669,7 +667,7 @@ export const UploadModal: React.FC<UploadModalProps> = ({
                 </div>
 
                 {/* Thumbnail strip & quick actions */}
-                <div className="p-3 border-t border-[#E2DDD5] bg-[#FAF9F6] space-y-2.5">
+                <div className="p-3 border-t border-[var(--lumina-border)] bg-[var(--lumina-surface-alt)] space-y-2.5">
                   <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">
                     {photos.map((item, idx) => {
                       const isActive = idx === activePhotoIndex;
@@ -678,8 +676,8 @@ export const UploadModal: React.FC<UploadModalProps> = ({
                           key={item.id}
                           className={`relative shrink-0 w-16 h-12 border overflow-hidden transition-all ${
                             isActive
-                              ? "border-[#8A6B49] ring-1 ring-[#8A6B49]"
-                              : "border-[#E2DDD5] opacity-80 hover:opacity-100"
+                              ? "border-[var(--lumina-accent)] ring-1 ring-[var(--lumina-accent)]"
+                              : "border-[var(--lumina-border)] opacity-80 hover:opacity-100"
                           }`}
                         >
                           <button
@@ -698,9 +696,9 @@ export const UploadModal: React.FC<UploadModalProps> = ({
                           {idx === 0 && (
                             <span
                               title="Ảnh bìa"
-                              className="absolute bottom-0.5 left-0.5 bg-[#8A6B49] text-white p-0.5"
+                              className="absolute bottom-0.5 left-0.5 bg-[var(--lumina-accent)] text-[var(--lumina-accent-fg)] p-0.5"
                             >
-                              <Star className="w-2.5 h-2.5 fill-white" />
+                              <Star className="w-2.5 h-2.5 fill-current" />
                             </span>
                           )}
 
@@ -721,7 +719,7 @@ export const UploadModal: React.FC<UploadModalProps> = ({
                         type="button"
                         onClick={() => fileInputRef.current?.click()}
                         disabled={isCompressing}
-                        className="shrink-0 w-16 h-12 border border-dashed border-[#8A6B49] bg-white hover:bg-[#F5F3EF] text-[#8A6B49] flex flex-col items-center justify-center gap-0.5 text-[9px] tracking-[0.1em] uppercase cursor-pointer"
+                        className="shrink-0 w-16 h-12 border border-dashed border-[var(--lumina-accent)] bg-[var(--lumina-surface)] hover:bg-[var(--lumina-bg)] text-[var(--lumina-accent)] flex flex-col items-center justify-center gap-0.5 text-[9px] tracking-[0.1em] uppercase cursor-pointer"
                       >
                         {isCompressing ? (
                           <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -733,7 +731,7 @@ export const UploadModal: React.FC<UploadModalProps> = ({
                     )}
                   </div>
 
-                  <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#8C8275] tabular-nums">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--lumina-muted)] tabular-nums">
                     <span>
                       {photos.length} ảnh · {totalSizeKB} KB
                     </span>
@@ -742,7 +740,7 @@ export const UploadModal: React.FC<UploadModalProps> = ({
                         <button
                           type="button"
                           onClick={() => handleSetAsCover(activePhotoIndex)}
-                          className="text-[#8A6B49] hover:text-[#1C1B19] uppercase tracking-[0.1em] font-medium cursor-pointer"
+                          className="text-[var(--lumina-accent)] hover:underline uppercase tracking-[0.1em] font-medium cursor-pointer"
                         >
                           Đặt làm bìa
                         </button>
@@ -750,7 +748,7 @@ export const UploadModal: React.FC<UploadModalProps> = ({
                       <button
                         type="button"
                         onClick={() => cameraInputRef.current?.click()}
-                        className="text-[#1C1B19] hover:text-[#8A6B49] uppercase tracking-[0.1em] font-medium cursor-pointer sm:hidden"
+                        className="text-[var(--lumina-ink)] hover:text-[var(--lumina-accent)] uppercase tracking-[0.1em] font-medium cursor-pointer sm:hidden"
                       >
                         + Chụp
                       </button>
@@ -763,7 +761,7 @@ export const UploadModal: React.FC<UploadModalProps> = ({
               <div className="lg:col-span-7 space-y-5">
                 {/* Style Selector */}
                 <div>
-                  <label className="block text-[10px] tracking-[0.16em] uppercase text-[#8C8275] mb-2">
+                  <label className="block text-[10px] tracking-[0.16em] uppercase text-[var(--lumina-muted)] mb-2">
                     Phong cách caption
                   </label>
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
@@ -777,8 +775,8 @@ export const UploadModal: React.FC<UploadModalProps> = ({
                           disabled={isAnalyzingAI}
                           className={`min-h-[44px] px-3 text-[12px] font-medium border transition-colors cursor-pointer whitespace-nowrap ${
                             active
-                              ? "bg-[#1C1B19] border-[#1C1B19] text-white"
-                              : "bg-white border-[#E2DDD5] text-[#1C1B19] hover:border-[#8A6B49]"
+                              ? "bg-[var(--lumina-btn-bg)] border-[var(--lumina-btn-bg)] text-[var(--lumina-btn-fg)]"
+                              : "bg-[var(--lumina-surface)] border-[var(--lumina-border)] text-[var(--lumina-ink)] hover:border-[var(--lumina-accent)]"
                           }`}
                         >
                           {style}
@@ -790,7 +788,7 @@ export const UploadModal: React.FC<UploadModalProps> = ({
 
                 {/* Context Selector */}
                 <div>
-                  <label className="block text-[10px] tracking-[0.16em] uppercase text-[#8C8275] mb-2">
+                  <label className="block text-[10px] tracking-[0.16em] uppercase text-[var(--lumina-muted)] mb-2">
                     Ngữ cảnh / Hoạt động
                   </label>
                   <div className="flex flex-nowrap sm:flex-wrap gap-2 overflow-x-auto no-scrollbar pb-1 sm:pb-0">
@@ -804,8 +802,8 @@ export const UploadModal: React.FC<UploadModalProps> = ({
                           disabled={isAnalyzingAI}
                           className={`min-h-[42px] px-3.5 text-[12px] border transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                             active
-                              ? "bg-[#8A6B49] border-[#8A6B49] text-white"
-                              : "bg-white border-[#E2DDD5] text-[#1C1B19] hover:border-[#8A6B49]"
+                              ? "bg-[var(--lumina-accent)] border-[var(--lumina-accent)] text-[var(--lumina-accent-fg)]"
+                              : "bg-[var(--lumina-surface)] border-[var(--lumina-border)] text-[var(--lumina-ink)] hover:border-[var(--lumina-accent)]"
                           }`}
                         >
                           {ctx}
@@ -815,51 +813,97 @@ export const UploadModal: React.FC<UploadModalProps> = ({
                   </div>
                 </div>
 
+                {/* Optional AI Hint + Auto-caption toggle */}
+                <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center">
+                  <input
+                    type="text"
+                    value={customAiNote}
+                    onChange={(e) => setCustomAiNote(e.target.value)}
+                    placeholder="Gợi ý thêm cho AI (ví dụ: kỷ niệm sinh nhật, sáng mưa...)..."
+                    className="sm:col-span-8 min-h-[42px] px-3 border border-[var(--lumina-border)] bg-[var(--lumina-surface-alt)] text-[16px] sm:text-[12px] text-[var(--lumina-ink)] placeholder:text-[var(--lumina-muted)] focus:outline-none focus:border-[var(--lumina-accent)]"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setAutoGenerateAI((v) => !v)}
+                    className={`sm:col-span-4 min-h-[42px] px-3 border text-[11px] font-medium tracking-[0.08em] uppercase transition-colors cursor-pointer ${
+                      autoGenerateAI
+                        ? "border-[var(--lumina-accent)] bg-[var(--lumina-surface-alt)] text-[var(--lumina-accent)]"
+                        : "border-[var(--lumina-border)] bg-[var(--lumina-surface)] text-[var(--lumina-muted)]"
+                    }`}
+                  >
+                    {autoGenerateAI ? "Tự chạy AI: BẬT" : "Tự chạy AI: TẮT"}
+                  </button>
+                </div>
+
                 {/* AI Caption Suggestions */}
-                <div className="border border-[#E2DDD5] bg-[#FAF9F6] p-4 space-y-3">
-                  <div className="flex items-center justify-between gap-3">
+                <div className="border border-[var(--lumina-border)] bg-[var(--lumina-surface-alt)] p-4 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
-                      <Sparkles className="w-4 h-4 text-[#8A6B49]" />
-                      <span className="text-[11px] font-medium tracking-[0.14em] uppercase text-[#1C1B19]">
-                        3 gợi ý từ Gemini Vision ({Math.min(photos.length, 6)} ảnh)
+                      <Sparkles className="w-4 h-4 text-[var(--lumina-accent)]" />
+                      <span className="text-[11px] font-medium tracking-[0.12em] uppercase text-[var(--lumina-ink)]">
+                        Gợi ý từ Gemini Vision ({Math.min(photos.length, 6)} ảnh)
                       </span>
                     </div>
 
-                    <button
-                      type="button"
-                      onClick={handleRegenerate}
-                      disabled={isAnalyzingAI}
-                      className="min-h-[40px] px-3 border border-[#E2DDD5] bg-white hover:border-[#1C1B19] disabled:opacity-50 text-[11px] tracking-[0.12em] uppercase text-[#1C1B19] inline-flex items-center gap-1.5 transition-colors cursor-pointer shrink-0"
-                    >
-                      <RefreshCw
-                        className={`w-3.5 h-3.5 ${
-                          isAnalyzingAI ? "animate-spin" : ""
-                        }`}
-                      />
-                      <span>Tạo lại</span>
-                    </button>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={handleRegenerate}
+                        disabled={isAnalyzingAI}
+                        className="min-h-[40px] px-3 border border-[var(--lumina-border)] bg-[var(--lumina-surface)] hover:border-[var(--lumina-accent)] disabled:opacity-50 text-[11px] tracking-[0.1em] uppercase text-[var(--lumina-ink)] inline-flex items-center gap-1.5 transition-colors cursor-pointer shrink-0"
+                      >
+                        <RefreshCw
+                          className={`w-3.5 h-3.5 ${
+                            isAnalyzingAI ? "animate-spin" : ""
+                          }`}
+                        />
+                        <span>{suggestions.length > 0 ? "Tạo lại" : "Phân tích AI"}</span>
+                      </button>
+                    </div>
                   </div>
 
+                  {aiServerReady === false && !aiErrorMessage && (
+                    <p className="text-[11px] text-[var(--lumina-muted)]">
+                      Lưu ý: Máy chủ AI hiện chưa sẵn sàng (ví dụ bản tĩnh GitHub Pages hoặc thiếu GEMINI_API_KEY). Bạn vẫn có thể viết caption hoặc chèn mẫu bên dưới.
+                    </p>
+                  )}
+
                   {isAnalyzingAI && (
-                    <div className="py-6 flex items-center justify-center gap-2.5 text-[13px] text-[#8C8275]">
-                      <Loader2 className="w-4 h-4 animate-spin text-[#8A6B49]" />
+                    <div className="py-6 flex items-center justify-center gap-2.5 text-[13px] text-[var(--lumina-muted)]">
+                      <Loader2 className="w-4 h-4 animate-spin text-[var(--lumina-accent)]" />
                       <span>
                         Gemini đang quan sát {photos.length} ảnh và viết caption tiếng Việt...
                       </span>
                     </div>
                   )}
 
-                  {!isAnalyzingAI && errorMessage && (
-                    <div className="border border-[#8B2E2E]/40 bg-white p-3.5 flex items-start gap-2.5 text-[13px] text-[#8B2E2E]">
-                      <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-                      <div className="space-y-2">
-                        <p>{errorMessage}</p>
+                  {!isAnalyzingAI && aiErrorMessage && (
+                    <div className="border border-[#8B2E2E]/40 bg-[var(--lumina-surface)] p-3.5 space-y-2.5 text-[12px] text-[#B94040]">
+                      <div className="flex items-start gap-2">
+                        <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                        <p className="leading-relaxed">{aiErrorMessage}</p>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2.5 pt-1">
                         <button
                           type="button"
                           onClick={handleRegenerate}
-                          className="text-[11px] font-medium tracking-[0.14em] uppercase underline cursor-pointer"
+                          className="min-h-[36px] px-3 bg-[var(--lumina-btn-bg)] text-[var(--lumina-btn-fg)] text-[10px] font-medium tracking-[0.12em] uppercase cursor-pointer"
                         >
-                          Thử phân tích lại
+                          Thử phân tích AI lại
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            applyManualTemplates(
+                              selectedStyle,
+                              selectedContext,
+                              photos.length
+                            )
+                          }
+                          className="min-h-[36px] px-3 border border-[var(--lumina-border)] bg-[var(--lumina-surface-alt)] text-[var(--lumina-ink)] text-[10px] font-medium tracking-[0.12em] uppercase inline-flex items-center gap-1.5 cursor-pointer"
+                        >
+                          <Wand2 className="w-3 h-3" />
+                          <span>Chèn 3 gợi ý mẫu viết sẵn</span>
                         </button>
                       </div>
                     </div>
@@ -879,15 +923,15 @@ export const UploadModal: React.FC<UploadModalProps> = ({
                             }}
                             className={`w-full text-left p-3.5 border transition-colors cursor-pointer flex items-start justify-between gap-3 ${
                               isPicked
-                                ? "border-[#8A6B49] bg-white"
-                                : "border-[#E2DDD5] bg-white/60 hover:border-[#8C8275]"
+                                ? "border-[var(--lumina-accent)] bg-[var(--lumina-surface)]"
+                                : "border-[var(--lumina-border)] bg-[var(--lumina-surface)]/70 hover:border-[var(--lumina-muted)]"
                             }`}
                           >
-                            <span className="font-serif text-[18px] leading-snug text-[#1C1B19]">
+                            <span className="font-serif text-[18px] leading-snug text-[var(--lumina-ink)]">
                               {text}
                             </span>
                             {isPicked && (
-                              <Check className="w-4 h-4 text-[#8A6B49] shrink-0 mt-1" />
+                              <Check className="w-4 h-4 text-[var(--lumina-accent)] shrink-0 mt-1" />
                             )}
                           </button>
                         );
@@ -895,14 +939,35 @@ export const UploadModal: React.FC<UploadModalProps> = ({
                     </div>
                   )}
 
-                  {/* Rich Gemini Vision Insights (Photo Story, Soundtrack, Time-of-day detection) */}
+                  {!isAnalyzingAI &&
+                    suggestions.length === 0 &&
+                    !aiErrorMessage && (
+                      <div className="py-2 flex flex-wrap items-center justify-between gap-2 text-[12px] text-[var(--lumina-muted)]">
+                        <span>Nhấn &ldquo;Phân tích AI&rdquo; để Gemini viết 3 câu caption cho bộ ảnh này.</span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            applyManualTemplates(
+                              selectedStyle,
+                              selectedContext,
+                              photos.length
+                            )
+                          }
+                          className="text-[11px] text-[var(--lumina-accent)] underline cursor-pointer"
+                        >
+                          Chèn mẫu viết sẵn
+                        </button>
+                      </div>
+                    )}
+
+                  {/* Rich Gemini Vision Insights */}
                   {!isAnalyzingAI &&
                     (aiPhotoStory || aiSoundtrackMood || aiDetectedTime) && (
-                      <div className="pt-3 border-t border-[#E2DDD5] space-y-2 text-[12px] text-[#8C8275]">
+                      <div className="pt-3 border-t border-[var(--lumina-border)] space-y-2 text-[12px] text-[var(--lumina-muted)]">
                         {aiPhotoStory && (
-                          <div className="bg-white border border-[#E2DDD5] p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                            <p className="text-[#1C1B19]/90 leading-relaxed">
-                              <strong className="text-[10px] tracking-[0.14em] uppercase text-[#8A6B49] mr-2">
+                          <div className="bg-[var(--lumina-surface)] border border-[var(--lumina-border)] p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                            <p className="text-[var(--lumina-ink)] leading-relaxed">
+                              <strong className="text-[10px] tracking-[0.14em] uppercase text-[var(--lumina-accent)] mr-2">
                                 Tản văn AI:
                               </strong>
                               {aiPhotoStory}
@@ -910,7 +975,7 @@ export const UploadModal: React.FC<UploadModalProps> = ({
                             <button
                               type="button"
                               onClick={() => setCaptionText(aiPhotoStory)}
-                              className="min-h-[34px] px-2.5 border border-[#E2DDD5] hover:border-[#8A6B49] text-[10px] tracking-[0.12em] uppercase text-[#1C1B19] shrink-0 cursor-pointer"
+                              className="min-h-[34px] px-2.5 border border-[var(--lumina-border)] hover:border-[var(--lumina-accent)] text-[10px] tracking-[0.12em] uppercase text-[var(--lumina-ink)] shrink-0 cursor-pointer"
                             >
                               Dùng làm caption
                             </button>
@@ -919,8 +984,8 @@ export const UploadModal: React.FC<UploadModalProps> = ({
 
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           {aiSoundtrackMood && (
-                            <span className="inline-flex items-center gap-1.5 text-[#8C8275]">
-                              <Music2 className="w-3.5 h-3.5 text-[#8A6B49]" />
+                            <span className="inline-flex items-center gap-1.5 text-[var(--lumina-muted)]">
+                              <Music2 className="w-3.5 h-3.5 text-[var(--lumina-accent)]" />
                               <span>Âm thanh gợi ý: {aiSoundtrackMood}</span>
                             </span>
                           )}
@@ -928,9 +993,9 @@ export const UploadModal: React.FC<UploadModalProps> = ({
                             <button
                               type="button"
                               onClick={() => setSelectedTimeOfDay(aiDetectedTime)}
-                              className="text-[11px] text-[#8A6B49] hover:text-[#1C1B19] underline underline-offset-4 cursor-pointer"
+                              className="text-[11px] text-[var(--lumina-accent)] hover:underline cursor-pointer"
                             >
-                              AI nhận diện: {getTimeOfDayMeta(aiDetectedTime).shortLabel} (Chạm để áp dụng)
+                              AI nhận diện: {getTimeOfDayMeta(aiDetectedTime).shortLabel}
                             </button>
                           )}
                         </div>
@@ -943,7 +1008,7 @@ export const UploadModal: React.FC<UploadModalProps> = ({
                   <div>
                     <label
                       htmlFor="caption-editor"
-                      className="block text-[10px] tracking-[0.16em] uppercase text-[#8C8275] mb-1.5"
+                      className="block text-[10px] tracking-[0.16em] uppercase text-[var(--lumina-muted)] mb-1.5"
                     >
                       Chỉnh sửa lời bình (Caption)
                     </label>
@@ -953,7 +1018,7 @@ export const UploadModal: React.FC<UploadModalProps> = ({
                       value={captionText}
                       onChange={(e) => setCaptionText(e.target.value)}
                       placeholder="Nhập hoặc chỉnh sửa lời bình cho khoảnh khắc..."
-                      className="w-full p-3.5 border border-[#E2DDD5] bg-white font-serif text-[19px] leading-relaxed text-[#1C1B19] placeholder:text-[#8C8275] focus:outline-none focus:border-[#8A6B49]"
+                      className="w-full p-3.5 border border-[var(--lumina-border)] bg-[var(--lumina-surface)] font-serif text-[19px] leading-relaxed text-[var(--lumina-ink)] placeholder:text-[var(--lumina-muted)] focus:outline-none focus:border-[var(--lumina-accent)]"
                     />
                   </div>
 
@@ -976,13 +1041,13 @@ export const UploadModal: React.FC<UploadModalProps> = ({
                         setHashtagsText(merged.join(" "));
                       }
                     }}
-                    onError={(msg) => setErrorMessage(msg)}
+                    onError={(msg) => setAiErrorMessage(msg)}
                   />
 
                   <div>
                     <label
                       htmlFor="hashtags-editor"
-                      className="block text-[10px] tracking-[0.16em] uppercase text-[#8C8275] mb-1.5"
+                      className="block text-[10px] tracking-[0.16em] uppercase text-[var(--lumina-muted)] mb-1.5"
                     >
                       Hashtag (cách nhau bằng dấu cách)
                     </label>
@@ -992,11 +1057,10 @@ export const UploadModal: React.FC<UploadModalProps> = ({
                       value={hashtagsText}
                       onChange={(e) => setHashtagsText(e.target.value)}
                       placeholder="#caphesang #nangsom #lumina"
-                      className="w-full min-h-[44px] px-3.5 border border-[#E2DDD5] bg-white text-[16px] sm:text-[13px] text-[#1C1B19] placeholder:text-[#8C8275] focus:outline-none focus:border-[#8A6B49]"
+                      className="w-full min-h-[44px] px-3.5 border border-[var(--lumina-border)] bg-[var(--lumina-surface)] text-[16px] sm:text-[13px] text-[var(--lumina-ink)] placeholder:text-[var(--lumina-muted)] focus:outline-none focus:border-[var(--lumina-accent)]"
                     />
                   </div>
 
-                  {/* Quick Time Presets + GPS/Manual Location & Coordinates */}
                   <LocationAndTimeFields
                     capturedAtIso={capturedAtIso}
                     onChangeCapturedAtIso={setCapturedAtIso}
@@ -1014,8 +1078,8 @@ export const UploadModal: React.FC<UploadModalProps> = ({
             </div>
           )}
 
-          {errorMessage && photos.length === 0 && (
-            <div className="border border-[#8B2E2E]/40 bg-[#FAF9F6] p-3.5 flex items-center gap-2.5 text-[13px] text-[#8B2E2E]">
+          {errorMessage && (
+            <div className="border border-[#8B2E2E]/40 bg-[var(--lumina-surface-alt)] p-3.5 flex items-center gap-2.5 text-[13px] text-[#B94040]">
               <AlertCircle className="w-4 h-4 shrink-0" />
               <span>{errorMessage}</span>
             </div>
@@ -1023,11 +1087,11 @@ export const UploadModal: React.FC<UploadModalProps> = ({
         </form>
 
         {/* Pinned Thumb-Zone Footer Submit Bar */}
-        <div className="shrink-0 px-4 sm:px-7 py-3 sm:py-4 border-t border-[#E2DDD5] bg-[#FAF9F6] pb-safe flex items-center justify-end gap-2.5 sm:gap-3">
+        <div className="shrink-0 px-4 sm:px-7 py-3 sm:py-4 border-t border-[var(--lumina-border)] bg-[var(--lumina-surface-alt)] pb-safe flex items-center justify-end gap-2.5 sm:gap-3">
           <button
             type="button"
             onClick={handleClose}
-            className="min-h-[44px] px-5 sm:px-6 border border-[#E2DDD5] bg-white text-[#1C1B19] hover:border-[#1C1B19] text-[11px] font-medium tracking-[0.16em] uppercase transition-colors cursor-pointer"
+            className="min-h-[44px] px-5 sm:px-6 border border-[var(--lumina-border)] bg-[var(--lumina-surface)] text-[var(--lumina-ink)] hover:border-[var(--lumina-accent)] text-[11px] font-medium tracking-[0.16em] uppercase transition-colors cursor-pointer"
           >
             Hủy
           </button>
@@ -1035,7 +1099,7 @@ export const UploadModal: React.FC<UploadModalProps> = ({
             type="submit"
             form="upload-moment-form"
             disabled={photos.length === 0 || isCompressing || isPublishing}
-            className="flex-1 sm:flex-none min-h-[44px] px-6 sm:px-7 bg-[#1C1B19] hover:bg-[#8A6B49] disabled:opacity-40 text-white text-[11px] font-medium tracking-[0.16em] uppercase inline-flex items-center justify-center gap-2 transition-colors cursor-pointer active:scale-95"
+            className="flex-1 sm:flex-none min-h-[44px] px-6 sm:px-7 bg-[var(--lumina-btn-bg)] hover:bg-[var(--lumina-accent)] disabled:opacity-40 text-[var(--lumina-btn-fg)] hover:text-[var(--lumina-accent-fg)] text-[11px] font-medium tracking-[0.16em] uppercase inline-flex items-center justify-center gap-2 transition-colors cursor-pointer active:scale-95"
           >
             {isPublishing && <Loader2 className="w-4 h-4 animate-spin" />}
             <span>

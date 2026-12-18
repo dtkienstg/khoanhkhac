@@ -20,6 +20,7 @@ interface InteractivePhotoProps {
   alt: string;
   onOpenLightbox: (imageIndex?: number) => void;
   aspectClass?: string;
+  enableTilt?: boolean;
 }
 
 export const InteractivePhoto: React.FC<InteractivePhotoProps> = ({
@@ -28,6 +29,7 @@ export const InteractivePhoto: React.FC<InteractivePhotoProps> = ({
   alt,
   onOpenLightbox,
   aspectClass = "aspect-[4/3]",
+  enableTilt = true,
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const touchStartRef = useRef<{ x: number; y: number } | null>(null);
@@ -59,6 +61,7 @@ export const InteractivePhoto: React.FC<InteractivePhotoProps> = ({
   const hasMultiple = photoList.length > 1;
 
   const handleMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (!enableTilt) return;
     const prefersReduced = window.matchMedia(
       "(prefers-reduced-motion: reduce)"
     ).matches;
@@ -204,22 +207,22 @@ export const InteractivePhoto: React.FC<InteractivePhotoProps> = ({
           handleActivate();
         }
       }}
-      className={`lumina-photo-frame w-full ${aspectClass} bg-[#ECE8E0] select-none focus-visible:outline-2 focus-visible:outline-[#8A6B49] touch-pan-y`}
+      className={`lumina-photo-frame w-full ${aspectClass} bg-[var(--lumina-surface-muted)] select-none focus-visible:outline-2 focus-visible:outline-[var(--lumina-accent)] touch-pan-y`}
     >
       {isCurrentFailed ? (
-        <div className="w-full h-full flex flex-col items-center justify-center gap-2.5 text-[#8C8275] p-6 text-center">
+        <div className="w-full h-full flex flex-col items-center justify-center gap-2.5 text-[var(--lumina-muted)] p-6 text-center">
           <ImageOff className="w-7 h-7 stroke-[1.5]" />
           <span className="text-[11px] tracking-[0.14em] uppercase">
             Không tải được khung hình
           </span>
-          <span className="font-serif text-[17px] text-[#1C1B19] line-clamp-2 max-w-xs">
+          <span className="font-serif text-[17px] text-[var(--lumina-ink)] line-clamp-2 max-w-xs">
             {alt}
           </span>
           {currentUrl && (
             <button
               type="button"
               onClick={handleRetryImage}
-              className="mt-1 min-h-[44px] px-4 border border-[#C9C2B8] bg-white hover:border-[#8A6B49] text-[#1C1B19] text-[10px] tracking-[0.14em] uppercase inline-flex items-center gap-1.5 cursor-pointer"
+              className="mt-1 min-h-[44px] px-4 border border-[var(--lumina-border)] bg-[var(--lumina-surface)] hover:border-[var(--lumina-accent)] text-[var(--lumina-ink)] text-[10px] tracking-[0.14em] uppercase inline-flex items-center gap-1.5 cursor-pointer"
             >
               <RotateCw className="w-3 h-3" />
               <span>Thử tải lại</span>

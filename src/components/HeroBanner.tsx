@@ -68,10 +68,10 @@ export const HeroBanner: React.FC<HeroBannerProps> = ({
   const textOpacity = Math.max(0.25, 1 - scrollState.ratio * 0.85);
 
   return (
-    <section className="w-full border-b border-[#E2DDD5]">
+    <section className="w-full border-b border-[var(--lumina-border)]">
       <div
         className={`relative min-h-[340px] h-[44svh] max-h-[420px] sm:h-[520px] sm:max-h-none lg:h-[600px] w-full overflow-hidden bg-[#1C1B19] ${
-          isAdmin && isEditMode ? "ring-2 ring-inset ring-[#8A6B49]" : ""
+          isAdmin && isEditMode ? "ring-2 ring-inset ring-[var(--lumina-accent)]" : ""
         }`}
       >
         <div
@@ -143,7 +143,7 @@ export const HeroBanner: React.FC<HeroBannerProps> = ({
                   <button
                     type="button"
                     onClick={onOpenUpload}
-                    className="min-h-[44px] sm:min-h-[48px] px-4 sm:px-7 bg-[#8A6B49] hover:bg-[#73583B] text-white text-[10px] sm:text-[11px] font-medium tracking-[0.14em] sm:tracking-[0.18em] uppercase inline-flex items-center gap-2 transition-all duration-200 hover:-translate-y-0.5 active:scale-95 cursor-pointer whitespace-nowrap"
+                    className="min-h-[44px] sm:min-h-[48px] px-4 sm:px-7 bg-[var(--lumina-accent)] hover:bg-[var(--lumina-accent-hover)] text-[var(--lumina-accent-fg)] text-[10px] sm:text-[11px] font-medium tracking-[0.14em] sm:tracking-[0.18em] uppercase inline-flex items-center gap-2 transition-all duration-200 hover:-translate-y-0.5 active:scale-95 cursor-pointer whitespace-nowrap"
                   >
                     <Plus className="w-4 h-4" />
                     <span>Ghi lại khoảnh khắc</span>
@@ -152,7 +152,7 @@ export const HeroBanner: React.FC<HeroBannerProps> = ({
                   <button
                     type="button"
                     onClick={onOpenAuth}
-                    className="min-h-[44px] sm:min-h-[48px] px-4 sm:px-7 bg-[#8A6B49] hover:bg-[#73583B] text-white text-[10px] sm:text-[11px] font-medium tracking-[0.14em] sm:tracking-[0.18em] uppercase inline-flex items-center gap-2 transition-all duration-200 hover:-translate-y-0.5 active:scale-95 cursor-pointer whitespace-nowrap"
+                    className="min-h-[44px] sm:min-h-[48px] px-4 sm:px-7 bg-[var(--lumina-accent)] hover:bg-[var(--lumina-accent-hover)] text-[var(--lumina-accent-fg)] text-[10px] sm:text-[11px] font-medium tracking-[0.14em] sm:tracking-[0.18em] uppercase inline-flex items-center gap-2 transition-all duration-200 hover:-translate-y-0.5 active:scale-95 cursor-pointer whitespace-nowrap"
                   >
                     <Lock className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                     <span>Đăng nhập Admin</span>
@@ -189,17 +189,17 @@ export const HeroBanner: React.FC<HeroBannerProps> = ({
       </div>
 
       {/* Architectural Editorial Marquee Divider */}
-      <div className="relative lumina-marquee-wrap bg-white border-t border-[#E2DDD5] py-3 overflow-hidden select-none">
-        <div className="lumina-marquee-track text-[11px] tracking-[0.22em] uppercase text-[#8C8275]">
+      <div className="relative lumina-marquee-wrap bg-[var(--lumina-surface)] border-t border-[var(--lumina-border)] py-3 overflow-hidden select-none">
+        <div className="lumina-marquee-track text-[11px] tracking-[0.22em] uppercase text-[var(--lumina-muted)]">
           {Array.from({ length: 4 }).map((_, idx) => (
             <div key={idx} className="flex items-center gap-8 pr-8 shrink-0">
               {siteContent.marqueeItems.map((phrase, pIdx) => (
                 <React.Fragment key={`${idx}-${pIdx}`}>
-                  <span className="hover:text-[#1C1B19] transition-colors">
+                  <span className="hover:text-[var(--lumina-ink)] transition-colors">
                     {phrase}
                   </span>
                   <span
-                    className="text-[#8A6B49] inline-block transition-transform duration-500"
+                    className="text-[var(--lumina-accent)] inline-block transition-transform duration-500"
                     style={{
                       transform: `rotate(${Math.round(scrollState.ratio * 180)}deg)`,
                     }}
@@ -217,7 +217,7 @@ export const HeroBanner: React.FC<HeroBannerProps> = ({
           <button
             type="button"
             onClick={() => onOpenSiteEditor("sections")}
-            className="absolute right-4 top-1/2 -translate-y-1/2 z-10 min-h-[34px] px-3 bg-white border border-[#8A6B49] text-[#8A6B49] hover:bg-[#8A6B49] hover:text-white text-[10px] tracking-[0.14em] uppercase inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+            className="absolute right-4 top-1/2 -translate-y-1/2 z-10 min-h-[34px] px-3 bg-[var(--lumina-surface)] border border-[var(--lumina-accent)] text-[var(--lumina-accent)] hover:bg-[var(--lumina-accent)] hover:text-[var(--lumina-accent-fg)] text-[10px] tracking-[0.14em] uppercase inline-flex items-center gap-1.5 transition-colors cursor-pointer"
           >
             <Pencil className="w-3 h-3" />
             <span>Sửa dải chữ</span>

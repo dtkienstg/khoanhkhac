@@ -162,10 +162,12 @@ async function verifyFirebaseAdminIdToken(
 interface AnalyzeImageRequestBody {
   imageBase64?: string;
   imagesBase64?: string[];
+  imageUrls?: string[];
   mimeType?: string;
   style?: string;
   context?: string;
   locationHint?: string;
+  customNote?: string;
   variationSeed?: number;
 }
 
@@ -199,6 +201,97 @@ function extractBase64Payload(raw: string): { mimeType: string; data: string } {
     mimeType: "image/jpeg",
     data: raw.trim(),
   };
+}
+
+function extractJsonObject(rawText: string): string {
+  const trimmed = rawText.trim();
+  const fenced = /^```(?:json)?\s*([\s\S]*?)\s*```$/i.exec(trimmed);
+  const candidate = fenced ? fenced[1].trim() : trimmed;
+  const firstBrace = candidate.indexOf("{");
+  const lastBrace = candidate.lastIndexOf("}");
+  if (firstBrace >= 0 && lastBrace > firstBrace) {
+    return candidate.slice(firstBrace, lastBrace + 1);
+  }
+  return candidate;
+}
+
+function formatGeminiError(
+  error: unknown,
+  fallbackMessage: string
+): { status: number; message: string } {
+  const raw = error instanceof Error ? error.message : String(error ?? "");
+  const lower = raw.toLowerCase();
+
+  if (
+    lower.includes("free tier is not available") ||
+    lower.includes("permission_denied") ||
+    lower.includes("403")
+  ) {
+    return {
+      status: 403,
+      message:
+        "Khóa Gemini API của dự án hiện chưa bật gói Free/Billing (lỗi 403). Vui lòng kiểm tra hoặc chọn API Key trong Cài đặt > Secrets (Settings > Secrets).",
+    };
+  }
+
+  if (lower.includes("api_key_invalid") || lower.includes("invalid api key")) {
+    return {
+      status: 400,
+      message:
+        "GEMINI_API_KEY chưa hợp lệ. Vui lòng kiểm tra lại khóa trong Cài đặt > Secrets.",
+    };
+  }
+
+  if (lower.includes("429") || lower.includes("resource_exhausted") || lower.includes("quota")) {
+    return {
+      status: 429,
+      message:
+        "Gemini API tạm hết hạn mức lượt gọi (429). Vui lòng đợi ít phút hoặc nâng cấp gói API Key trong Cài đặt > Secrets.",
+    };
+  }
+
+  if (lower.includes("404") || lower.includes("not_found")) {
+    return {
+      status: 404,
+      message: "Mô hình AI không khả dụng trên phiên bản API hiện tại.",
+    };
+  }
+
+  return {
+    status: 500,
+    message: raw ? `${fallbackMessage}: ${raw}` : fallbackMessage,
+  };
+}
+
+const ALLOWED_IMAGE_FETCH_HOSTS = new Set([
+  "firebasestorage.googleapis.com",
+  "storage.googleapis.com",
+  "images.unsplash.com",
+]);
+
+async function fetchAllowedImageAsBase64(
+  imageUrl: string
+): Promise<{ mimeType: string; data: string } | null> {
+  try {
+    const parsed = new URL(imageUrl);
+    if (parsed.protocol !== "https:" || !ALLOWED_IMAGE_FETCH_HOSTS.has(parsed.hostname)) {
+      return null;
+    }
+    const resp = await fetch(parsed.toString());
+    if (!resp.ok) return null;
+    const contentType = resp.headers.get("content-type") || "image/jpeg";
+    if (!contentType.startsWith("image/")) return null;
+    const arrayBuf = await resp.arrayBuffer();
+    if (arrayBuf.byteLength === 0 || arrayBuf.byteLength > 5 * 1024 * 1024) {
+      return null;
+    }
+    return {
+      mimeType: contentType.split(";")[0].trim(),
+      data: Buffer.from(arrayBuf).toString("base64"),
+    };
+  } catch {
+    return null;
+  }
 }
 
 async function createServer() {
@@ -313,6 +406,13 @@ async function createServer() {
     res.json({ token, username: claimedAdmin.username });
   });
 
+  app.get("/api/ai/status", (_req, res) => {
+    res.json({
+      available: true,
+      hasApiKey: Boolean(process.env.GEMINI_API_KEY),
+    });
+  });
+
   // Protected Gemini Vision route — only verified Admin can analyze & draft posts
   app.post("/api/analyze-image", async (req, res) => {
     try {
@@ -347,12 +447,7 @@ async function createServer() {
         rawInputs.push(body.imageBase64);
       }
 
-      if (rawInputs.length === 0) {
-        res.status(400).json({ error: "Thiếu dữ liệu ảnh để phân tích." });
-        return;
-      }
-
-      const imageParts = rawInputs
+      const imageParts: { mimeType: string; data: string }[] = rawInputs
         .slice(0, 6)
         .map((raw) => {
           const extracted = extractBase64Payload(raw);
@@ -363,8 +458,21 @@ async function createServer() {
         })
         .filter((part) => part.data && part.data.length >= 32);
 
+      if (imageParts.length === 0 && Array.isArray(body.imageUrls)) {
+        for (const rawUrl of body.imageUrls.slice(0, 4)) {
+          if (typeof rawUrl === "string" && rawUrl.startsWith("https://")) {
+            const fetched = await fetchAllowedImageAsBase64(rawUrl);
+            if (fetched) {
+              imageParts.push(fetched);
+            }
+          }
+        }
+      }
+
       if (imageParts.length === 0) {
-        res.status(400).json({ error: "Dữ liệu ảnh không hợp lệ." });
+        res.status(400).json({
+          error: "Thiếu dữ liệu ảnh hợp lệ để phân tích. Vui lòng chọn ảnh hoặc thử lại.",
+        });
         return;
       }
 
@@ -396,6 +504,11 @@ async function createServer() {
           ? `Địa điểm người dùng gắn là: "${body.locationHint.trim().slice(0, 120)}". Hãy khéo léo lồng ghép không khí nơi này nếu phù hợp.`
           : "";
 
+      const customNotePrompt =
+        typeof body.customNote === "string" && body.customNote.trim()
+          ? `Ghi chú bối cảnh từ tác giả: "${body.customNote.trim().slice(0, 180)}". Hãy tôn trọng ý này khi viết caption.`
+          : "";
+
       const multiImageInstruction =
         imageParts.length > 1
           ? `Hãy quan sát tổng thể cả chuỗi ${imageParts.length} bức ảnh này (sự liên kết câu chuyện, ánh sáng, màu sắc, không gian và các chi tiết qua từng khung hình).`
@@ -406,6 +519,7 @@ async function createServer() {
         `Phong cách viết: "${style}" — ${styleGuidance[style]}`,
         contextPrompt,
         locationPrompt,
+        customNotePrompt,
         variationHint,
         "Yêu cầu trả về JSON chính xác với:",
         "- captions: mảng đúng 3 câu caption tiếng Việt tự nhiên, chân thật, xâu chuỗi cảm xúc của bức ảnh / bộ ảnh.",
@@ -471,7 +585,7 @@ async function createServer() {
         ],
       };
 
-      const callModel = async (modelName: string) => {
+      const callModel = async (modelName: string, useThinkingLevel: boolean) => {
         return ai.interactions.create({
           model: modelName,
           system_instruction:
@@ -487,6 +601,9 @@ async function createServer() {
               text: prompt,
             },
           ],
+          ...(useThinkingLevel
+            ? { generation_config: { thinking_level: "low" as const } }
+            : {}),
           response_format: {
             type: "text",
             mime_type: "application/json",
@@ -498,11 +615,11 @@ async function createServer() {
 
       let interaction;
       try {
-        interaction = await callModel("gemini-4-hydrogen");
+        interaction = await callModel("gemini-4-hydrogen", true);
       } catch (err: unknown) {
         const message = err instanceof Error ? err.message : String(err);
         if (message.includes("404") || message.includes("NOT_FOUND")) {
-          interaction = await callModel("gemini-2.5-flash");
+          interaction = await callModel("gemini-3.5-flash-lite", false);
         } else {
           throw err;
         }
@@ -516,7 +633,7 @@ async function createServer() {
         return;
       }
 
-      const parsed = JSON.parse(rawText) as {
+      const parsed = JSON.parse(extractJsonObject(rawText)) as {
         captions?: string[];
         hashtags?: string[];
         detectedContext?: string;
@@ -566,10 +683,11 @@ async function createServer() {
       });
     } catch (error: unknown) {
       console.error("Gemini analyze-image error:", error);
-      const message = error instanceof Error ? error.message : "Lỗi kết nối Gemini API.";
-      res.status(500).json({
-        error: `Không thể phân tích ảnh qua Gemini Vision: ${message}`,
-      });
+      const formatted = formatGeminiError(
+        error,
+        "Không thể phân tích ảnh qua Gemini Vision"
+      );
+      res.status(formatted.status).json({ error: formatted.message });
     }
   });
 
@@ -650,7 +768,9 @@ async function createServer() {
         store: false,
       });
 
-      const parsed = JSON.parse(interaction.output_text?.trim() || "{}") as {
+      const parsed = JSON.parse(
+        extractJsonObject(interaction.output_text?.trim() || "{}")
+      ) as {
         rewritten?: string;
         extraHashtags?: string[];
       };
@@ -674,12 +794,11 @@ async function createServer() {
       res.json({ rewritten: rewritten.slice(0, 950), extraHashtags });
     } catch (error: unknown) {
       console.error("Gemini rewrite error:", error);
-      res.status(500).json({
-        error:
-          error instanceof Error
-            ? `Lỗi biên tập AI: ${error.message}`
-            : "Không thể viết lại lời bình qua AI.",
-      });
+      const formatted = formatGeminiError(
+        error,
+        "Không thể viết lại lời bình qua AI"
+      );
+      res.status(formatted.status).json({ error: formatted.message });
     }
   });
 
@@ -745,7 +864,9 @@ async function createServer() {
         store: false,
       });
 
-      const parsed = JSON.parse(interaction.output_text?.trim() || "{}") as {
+      const parsed = JSON.parse(
+        extractJsonObject(interaction.output_text?.trim() || "{}")
+      ) as {
         story?: string;
         photographyNote?: string;
         soundtrack?: string;
@@ -760,12 +881,8 @@ async function createServer() {
       });
     } catch (error: unknown) {
       console.error("Gemini insight error:", error);
-      res.status(500).json({
-        error:
-          error instanceof Error
-            ? `Không thể tạo góc nhìn AI: ${error.message}`
-            : "Lỗi khi phân tích góc nhìn AI.",
-      });
+      const formatted = formatGeminiError(error, "Không thể tạo góc nhìn AI");
+      res.status(formatted.status).json({ error: formatted.message });
     }
   });
 
@@ -833,12 +950,8 @@ async function createServer() {
       });
     } catch (error: unknown) {
       console.error("Gemini TTS error:", error);
-      res.status(500).json({
-        error:
-          error instanceof Error
-            ? `Không thể tạo giọng đọc AI: ${error.message}`
-            : "Lỗi dịch vụ Gemini TTS.",
-      });
+      const formatted = formatGeminiError(error, "Không thể tạo giọng đọc AI");
+      res.status(formatted.status).json({ error: formatted.message });
     }
   });
 
@@ -900,7 +1013,9 @@ async function createServer() {
         store: false,
       });
 
-      const parsed = JSON.parse(interaction.output_text?.trim() || "{}") as {
+      const parsed = JSON.parse(
+        extractJsonObject(interaction.output_text?.trim() || "{}")
+      ) as {
         title?: string;
         essay?: string;
         aestheticSignature?: string;
@@ -917,12 +1032,8 @@ async function createServer() {
       });
     } catch (error: unknown) {
       console.error("Gemini digest error:", error);
-      res.status(500).json({
-        error:
-          error instanceof Error
-            ? `Không thể tạo tổng kết AI: ${error.message}`
-            : "Lỗi khi tạo tổng kết nhật ký AI.",
-      });
+      const formatted = formatGeminiError(error, "Không thể tạo tổng kết AI");
+      res.status(formatted.status).json({ error: formatted.message });
     }
   });
 
@@ -999,12 +1110,11 @@ async function createServer() {
       res.json({ answer });
     } catch (error: unknown) {
       console.error("Gemini chat error:", error);
-      res.status(500).json({
-        error:
-          error instanceof Error
-            ? `Lỗi trò chuyện AI: ${error.message}`
-            : "Không thể kết nối Trợ lý Lumina AI.",
-      });
+      const formatted = formatGeminiError(
+        error,
+        "Không thể kết nối Trợ lý Lumina AI"
+      );
+      res.status(formatted.status).json({ error: formatted.message });
     }
   });
 

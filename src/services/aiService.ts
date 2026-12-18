@@ -1,8 +1,25 @@
-import { MomentPost } from "../types";
+import {
+  CaptionStyle,
+  ContextCategory,
+  DetectedContext,
+  MomentPost,
+  TimeOfDayKey,
+} from "../types";
 import { getDisplayDate } from "../utils/locationAndTime";
 import { getEffectiveTimeOfDay, getTimeOfDayMeta } from "../utils/momentMenus";
 
 export type RewriteMode = "shorter" | "poetic" | "witty" | "story" | "bilingual";
+
+export interface AnalyzeImageResult {
+  captions: string[];
+  hashtags: string[];
+  detectedContext: DetectedContext;
+  detectedTimeOfDay: TimeOfDayKey;
+  suggestedLocation?: string;
+  photoStory?: string;
+  soundtrackMood?: string;
+  visualNote?: string;
+}
 
 export interface AiRewriteResult {
   rewritten: string;
@@ -58,6 +75,50 @@ async function postAiJson<T>(
     throw new Error(payload.error || "Không thể kết nối dịch vụ Gemini AI.");
   }
   return payload;
+}
+
+export async function checkAiServerHealth(): Promise<{
+  available: boolean;
+  hasApiKey: boolean;
+}> {
+  try {
+    const resp = await fetch("/api/ai/status");
+    const ct = resp.headers.get("content-type") || "";
+    if (!resp.ok || !ct.includes("application/json")) {
+      return { available: false, hasApiKey: false };
+    }
+    return (await resp.json()) as { available: boolean; hasApiKey: boolean };
+  } catch {
+    return { available: false, hasApiKey: false };
+  }
+}
+
+export function requestAnalyzeImages(
+  params: {
+    imagesBase64?: string[];
+    imageUrls?: string[];
+    style: CaptionStyle;
+    context: ContextCategory;
+    locationHint?: string;
+    customNote?: string;
+    variationSeed?: number;
+  },
+  authToken: string
+): Promise<AnalyzeImageResult> {
+  return postAiJson<AnalyzeImageResult>(
+    "/api/analyze-image",
+    {
+      imagesBase64: params.imagesBase64,
+      imageUrls: params.imageUrls,
+      mimeType: "image/jpeg",
+      style: params.style,
+      context: params.context,
+      locationHint: params.locationHint?.trim() || undefined,
+      customNote: params.customNote?.trim() || undefined,
+      variationSeed: params.variationSeed,
+    },
+    authToken
+  );
 }
 
 export function requestAiRewrite(

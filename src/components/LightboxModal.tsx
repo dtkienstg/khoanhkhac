@@ -11,18 +11,25 @@ import {
   Square,
   Loader2,
   MapPin,
+  ImageDown,
+  Music,
 } from "lucide-react";
 import { getPostImages } from "../data/samplePosts";
-import { MomentPost } from "../types";
+import { AmbientSoundId, MomentPost } from "../types";
 import { formatCoordinates, getDisplayDate } from "../utils/locationAndTime";
 import { formatVietnameseDate } from "../utils/storage";
 import { requestAiSpeech } from "../services/aiService";
+import { AMBIENT_SOUNDS } from "../utils/ambientAudio";
 
 interface LightboxModalProps {
   post: MomentPost | null;
   initialPhotoIndex?: number;
   currentIndex: number;
   totalCount: number;
+  lightboxGlow?: boolean;
+  ambientSound?: AmbientSoundId;
+  onChangeAmbientSound?: (sound: AmbientSoundId) => void;
+  onOpenPostcard?: (post: MomentPost) => void;
   onPrev: () => void;
   onNext: () => void;
   onClose: () => void;
@@ -33,6 +40,10 @@ export const LightboxModal: React.FC<LightboxModalProps> = ({
   initialPhotoIndex = 0,
   currentIndex,
   totalCount,
+  lightboxGlow = true,
+  ambientSound = "off",
+  onChangeAmbientSound,
+  onOpenPostcard,
   onPrev,
   onNext,
   onClose,
@@ -224,9 +235,24 @@ export const LightboxModal: React.FC<LightboxModalProps> = ({
     }
   };
 
+  const glowColors = post.visualAnalysis?.dominantColors;
+  const primaryGlow = glowColors?.[0] || "#8A6B49";
+  const secondaryGlow = glowColors?.[1] || "#3B3126";
+
+  const cycleAmbientSound = () => {
+    if (!onChangeAmbientSound) return;
+    const order: AmbientSoundId[] = ["off", "rain", "cafe", "night"];
+    const idx = order.indexOf(ambientSound);
+    const next = order[(idx + 1) % order.length];
+    onChangeAmbientSound(next);
+  };
+
+  const activeAmbientLabel =
+    AMBIENT_SOUNDS.find((s) => s.id === ambientSound)?.name || "Nhạc nền";
+
   return (
     <div
-      className="fixed inset-0 z-50 bg-[#141311]/95 backdrop-blur-xs flex flex-col justify-between p-4 sm:p-8 pt-safe pb-safe"
+      className="fixed inset-0 z-50 bg-[#141311]/95 backdrop-blur-xs flex flex-col justify-between p-4 sm:p-8 pt-safe pb-safe overflow-hidden"
       role="dialog"
       aria-modal="true"
       aria-label="Trình xem ảnh phóng lớn"
@@ -234,8 +260,18 @@ export const LightboxModal: React.FC<LightboxModalProps> = ({
         if (e.target === e.currentTarget) onClose();
       }}
     >
+      {lightboxGlow && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 opacity-35 blur-[95px] transition-all duration-700"
+          style={{
+            background: `radial-gradient(circle at 32% 35%, ${primaryGlow} 0%, transparent 55%), radial-gradient(circle at 68% 65%, ${secondaryGlow} 0%, transparent 55%)`,
+          }}
+        />
+      )}
+
       {/* Top Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 text-[#F5F3EF]">
+      <div className="relative z-10 flex flex-wrap items-center justify-between gap-2 sm:gap-3 text-[#F5F3EF]">
         <div className="flex flex-wrap items-center gap-2.5 text-[11px] tracking-[0.16em] uppercase text-[#C9C2B8]">
           {totalCount > 1 && (
             <>
@@ -262,7 +298,37 @@ export const LightboxModal: React.FC<LightboxModalProps> = ({
           </span>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap">
+          {onChangeAmbientSound && (
+            <button
+              type="button"
+              onClick={cycleAmbientSound}
+              aria-label="Đổi âm thanh không gian khi xem ảnh"
+              className={`min-h-[44px] px-3 border text-[11px] tracking-[0.12em] uppercase inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
+                ambientSound !== "off"
+                  ? "border-[#8A6B49] bg-[#8A6B49] text-white"
+                  : "border-white/25 hover:border-white text-white"
+              }`}
+            >
+              <Music className="w-3.5 h-3.5" />
+              <span className="hidden md:inline">
+                {ambientSound === "off" ? "Âm thanh" : activeAmbientLabel}
+              </span>
+            </button>
+          )}
+
+          {onOpenPostcard && (
+            <button
+              type="button"
+              onClick={() => onOpenPostcard(post)}
+              aria-label="Tạo thiệp ảnh nghệ thuật"
+              className="min-h-[44px] px-3 border border-white/25 hover:border-white text-white text-[11px] tracking-[0.12em] uppercase inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+            >
+              <ImageDown className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Tạo thiệp</span>
+            </button>
+          )}
+
           <button
             type="button"
             onClick={handleToggleSpeech}

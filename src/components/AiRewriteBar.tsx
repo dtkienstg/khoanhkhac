@@ -61,7 +61,7 @@ export const AiRewriteBar: React.FC<AiRewriteBarProps> = ({
 
   return (
     <div className="space-y-1.5">
-      <div className="flex items-center gap-1.5 text-[10px] tracking-[0.14em] uppercase text-[#8A6B49]">
+      <div className="flex items-center gap-1.5 text-[10px] tracking-[0.14em] uppercase text-[var(--lumina-accent)]">
         <Sparkles className="w-3 h-3" />
         <span>Biến tấu nhanh bằng Gemini AI</span>
       </div>
@@ -75,9 +75,11 @@ export const AiRewriteBar: React.FC<AiRewriteBarProps> = ({
               type="button"
               onClick={() => handleRewrite(opt.mode)}
               disabled={!caption.trim() || Boolean(activeMode)}
-              className="min-h-[36px] px-3 border border-[#E2DDD5] bg-[#FAF9F6] hover:border-[#8A6B49] hover:bg-white disabled:opacity-45 text-[11px] text-[#1C1B19] inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              className="min-h-[36px] px-3 border border-[var(--lumina-border)] bg-[var(--lumina-surface-alt)] hover:border-[var(--lumina-accent)] hover:bg-[var(--lumina-surface)] disabled:opacity-45 text-[11px] text-[var(--lumina-ink)] inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
             >
-              {loading && <Loader2 className="w-3 h-3 animate-spin text-[#8A6B49]" />}
+              {loading && (
+                <Loader2 className="w-3 h-3 animate-spin text-[var(--lumina-accent)]" />
+              )}
               <span>{opt.label}</span>
             </button>
           );

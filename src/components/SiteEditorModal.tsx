@@ -164,7 +164,7 @@ export const SiteEditorModal: React.FC<SiteEditorModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-[#1C1B19]/65 backdrop-blur-xs flex items-end sm:items-center justify-center sm:p-6"
+      className="fixed inset-0 z-50 bg-black/65 backdrop-blur-xs flex items-end sm:items-center justify-center sm:p-6"
       role="dialog"
       aria-modal="true"
       aria-labelledby="site-editor-title"
@@ -172,17 +172,17 @@ export const SiteEditorModal: React.FC<SiteEditorModalProps> = ({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="lumina-modal-panel w-full max-w-3xl max-h-[92dvh] sm:max-h-[94vh] bg-white border border-[#E2DDD5] rounded-t-2xl sm:rounded-none flex flex-col overflow-hidden">
-        <div className="sm:hidden w-10 h-1 bg-[#E2DDD5] rounded-full mx-auto mt-2.5 shrink-0" />
+      <div className="lumina-modal-panel w-full max-w-3xl max-h-[92dvh] sm:max-h-[94vh] bg-[var(--lumina-surface)] border border-[var(--lumina-border)] rounded-t-2xl sm:rounded-none flex flex-col overflow-hidden">
+        <div className="sm:hidden w-10 h-1 bg-[var(--lumina-border)] rounded-full mx-auto mt-2.5 shrink-0" />
         {/* Header */}
-        <div className="px-4 sm:px-7 py-3.5 sm:py-4 border-b border-[#E2DDD5] bg-[#FAF9F6] flex items-center justify-between gap-4 shrink-0">
+        <div className="px-4 sm:px-7 py-3.5 sm:py-4 border-b border-[var(--lumina-border)] bg-[var(--lumina-surface-alt)] flex items-center justify-between gap-4 shrink-0">
           <div>
-            <p className="text-[10px] tracking-[0.18em] uppercase text-[#8C8275]">
+            <p className="text-[10px] tracking-[0.18em] uppercase text-[var(--lumina-muted)]">
               Biên tập toàn trang · Firestore Sync
             </p>
             <h2
               id="site-editor-title"
-              className="font-serif text-[24px] sm:text-[30px] text-[#1C1B19] leading-tight font-normal"
+              className="font-serif text-[24px] sm:text-[30px] text-[var(--lumina-ink)] leading-tight font-normal"
             >
               Chỉnh sửa nội dung trang web
             </h2>
@@ -191,14 +191,14 @@ export const SiteEditorModal: React.FC<SiteEditorModalProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Đóng trình sửa nội dung"
-            className="min-h-[44px] min-w-[44px] flex items-center justify-center text-[#8C8275] hover:text-[#1C1B19] cursor-pointer"
+            className="min-h-[44px] min-w-[44px] flex items-center justify-center text-[var(--lumina-muted)] hover:text-[var(--lumina-ink)] cursor-pointer"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
         {/* Navigation Tabs */}
-        <div className="px-4 sm:px-7 border-b border-[#E2DDD5] bg-white flex items-center gap-4 overflow-x-auto no-scrollbar shrink-0">
+        <div className="px-4 sm:px-7 border-b border-[var(--lumina-border)] bg-[var(--lumina-surface)] flex items-center gap-4 overflow-x-auto no-scrollbar shrink-0">
           {TABS.map((t) => {
             const active = activeTab === t.key;
             return (
@@ -208,8 +208,8 @@ export const SiteEditorModal: React.FC<SiteEditorModalProps> = ({
                 onClick={() => setActiveTab(t.key)}
                 className={`min-h-[44px] px-1 text-[11px] font-medium tracking-[0.15em] uppercase whitespace-nowrap shrink-0 border-b-2 transition-colors cursor-pointer ${
                   active
-                    ? "border-[#8A6B49] text-[#1C1B19]"
-                    : "border-transparent text-[#8C8275] hover:text-[#1C1B19]"
+                    ? "border-[var(--lumina-accent)] text-[var(--lumina-ink)]"
+                    : "border-transparent text-[var(--lumina-muted)] hover:text-[var(--lumina-ink)]"
                 }`}
               >
                 {t.label}
@@ -223,11 +223,10 @@ export const SiteEditorModal: React.FC<SiteEditorModalProps> = ({
           onSubmit={handleSubmit}
           className="flex-1 overflow-y-auto p-4 sm:p-7 space-y-5"
         >
-
           {activeTab === "brand" && (
             <div className="space-y-4">
               <div>
-                <label className="block text-[10px] tracking-[0.16em] uppercase text-[#8C8275] mb-1.5">
+                <label className="block text-[10px] tracking-[0.16em] uppercase text-[var(--lumina-muted)] mb-1.5">
                   Tên thương hiệu (Logo Header &amp; Footer)
                 </label>
                 <input
@@ -238,12 +237,12 @@ export const SiteEditorModal: React.FC<SiteEditorModalProps> = ({
                   onChange={(e) =>
                     setDraft((p) => ({ ...p, brandName: e.target.value }))
                   }
-                  className="w-full min-h-[44px] px-3.5 border border-[#E2DDD5] bg-[#FAF9F6] font-serif text-[22px] text-[#1C1B19] focus:outline-none focus:border-[#8A6B49]"
+                  className="w-full min-h-[44px] px-3.5 border border-[var(--lumina-border)] bg-[var(--lumina-surface-alt)] font-serif text-[22px] text-[var(--lumina-ink)] focus:outline-none focus:border-[var(--lumina-accent)]"
                 />
               </div>
 
               <div>
-                <label className="block text-[10px] tracking-[0.16em] uppercase text-[#8C8275] mb-1.5">
+                <label className="block text-[10px] tracking-[0.16em] uppercase text-[var(--lumina-muted)] mb-1.5">
                   Dòng mô tả thanh tiện ích trên cùng
                 </label>
                 <input
@@ -254,7 +253,7 @@ export const SiteEditorModal: React.FC<SiteEditorModalProps> = ({
                   onChange={(e) =>
                     setDraft((p) => ({ ...p, utilityBarText: e.target.value }))
                   }
-                  className="w-full min-h-[44px] px-3.5 border border-[#E2DDD5] bg-[#FAF9F6] text-[16px] sm:text-[13px] text-[#1C1B19] focus:outline-none focus:border-[#8A6B49]"
+                  className="w-full min-h-[44px] px-3.5 border border-[var(--lumina-border)] bg-[var(--lumina-surface-alt)] text-[16px] sm:text-[13px] text-[var(--lumina-ink)] focus:outline-none focus:border-[var(--lumina-accent)]"
                 />
               </div>
             </div>
@@ -270,16 +269,16 @@ export const SiteEditorModal: React.FC<SiteEditorModalProps> = ({
                 className="hidden"
               />
 
-              <div className="border border-[#E2DDD5] bg-[#FAF9F6] p-4 space-y-3">
+              <div className="border border-[var(--lumina-border)] bg-[var(--lumina-surface-alt)] p-4 space-y-3">
                 <div className="flex items-center justify-between gap-3">
-                  <span className="text-[10px] tracking-[0.16em] uppercase text-[#8C8275]">
+                  <span className="text-[10px] tracking-[0.16em] uppercase text-[var(--lumina-muted)]">
                     Ảnh bìa Hero tràn viền
                   </span>
                   <button
                     type="button"
                     onClick={() => fileRef.current?.click()}
                     disabled={isCompressingHero}
-                    className="min-h-[40px] px-4 bg-[#1C1B19] hover:bg-[#8A6B49] text-white text-[11px] tracking-[0.14em] uppercase inline-flex items-center gap-2 transition-colors cursor-pointer"
+                    className="min-h-[40px] px-4 bg-[var(--lumina-btn-bg)] hover:bg-[var(--lumina-accent)] text-[var(--lumina-btn-fg)] hover:text-[var(--lumina-accent-fg)] text-[11px] tracking-[0.14em] uppercase inline-flex items-center gap-2 transition-colors cursor-pointer"
                   >
                     {isCompressingHero ? (
                       <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -290,7 +289,7 @@ export const SiteEditorModal: React.FC<SiteEditorModalProps> = ({
                   </button>
                 </div>
 
-                <div className="aspect-[16/7] w-full bg-[#ECE8E0] overflow-hidden border border-[#E2DDD5]">
+                <div className="aspect-[16/7] w-full bg-[var(--lumina-surface-muted)] overflow-hidden border border-[var(--lumina-border)]">
                   <img
                     src={
                       pendingHeroDataUrl ||
@@ -304,7 +303,7 @@ export const SiteEditorModal: React.FC<SiteEditorModalProps> = ({
               </div>
 
               <div>
-                <label className="block text-[10px] tracking-[0.16em] uppercase text-[#8C8275] mb-1.5">
+                <label className="block text-[10px] tracking-[0.16em] uppercase text-[var(--lumina-muted)] mb-1.5">
                   Nhãn dẫn đầu (Kicker)
                 </label>
                 <input
@@ -315,12 +314,12 @@ export const SiteEditorModal: React.FC<SiteEditorModalProps> = ({
                   onChange={(e) =>
                     setDraft((p) => ({ ...p, heroKicker: e.target.value }))
                   }
-                  className="w-full min-h-[44px] px-3.5 border border-[#E2DDD5] bg-[#FAF9F6] text-[16px] sm:text-[13px] text-[#1C1B19] focus:outline-none focus:border-[#8A6B49]"
+                  className="w-full min-h-[44px] px-3.5 border border-[var(--lumina-border)] bg-[var(--lumina-surface-alt)] text-[16px] sm:text-[13px] text-[var(--lumina-ink)] focus:outline-none focus:border-[var(--lumina-accent)]"
                 />
               </div>
 
               <div>
-                <label className="block text-[10px] tracking-[0.16em] uppercase text-[#8C8275] mb-1.5">
+                <label className="block text-[10px] tracking-[0.16em] uppercase text-[var(--lumina-muted)] mb-1.5">
                   Tiêu đề lớn (Headline)
                 </label>
                 <textarea
@@ -331,12 +330,12 @@ export const SiteEditorModal: React.FC<SiteEditorModalProps> = ({
                   onChange={(e) =>
                     setDraft((p) => ({ ...p, heroTitle: e.target.value }))
                   }
-                  className="w-full p-3.5 border border-[#E2DDD5] bg-[#FAF9F6] font-serif text-[22px] text-[#1C1B19] focus:outline-none focus:border-[#8A6B49]"
+                  className="w-full p-3.5 border border-[var(--lumina-border)] bg-[var(--lumina-surface-alt)] font-serif text-[22px] text-[var(--lumina-ink)] focus:outline-none focus:border-[var(--lumina-accent)]"
                 />
               </div>
 
               <div>
-                <label className="block text-[10px] tracking-[0.16em] uppercase text-[#8C8275] mb-1.5">
+                <label className="block text-[10px] tracking-[0.16em] uppercase text-[var(--lumina-muted)] mb-1.5">
                   Đoạn giới thiệu Hero
                 </label>
                 <textarea
@@ -347,12 +346,12 @@ export const SiteEditorModal: React.FC<SiteEditorModalProps> = ({
                   onChange={(e) =>
                     setDraft((p) => ({ ...p, heroDescription: e.target.value }))
                   }
-                  className="w-full p-3.5 border border-[#E2DDD5] bg-[#FAF9F6] text-[16px] sm:text-[14px] leading-relaxed text-[#1C1B19] focus:outline-none focus:border-[#8A6B49]"
+                  className="w-full p-3.5 border border-[var(--lumina-border)] bg-[var(--lumina-surface-alt)] text-[16px] sm:text-[14px] leading-relaxed text-[var(--lumina-ink)] focus:outline-none focus:border-[var(--lumina-accent)]"
                 />
               </div>
 
               <div>
-                <label className="block text-[10px] tracking-[0.16em] uppercase text-[#8C8275] mb-1.5">
+                <label className="block text-[10px] tracking-[0.16em] uppercase text-[var(--lumina-muted)] mb-1.5">
                   Nhãn nút xem nhật ký
                 </label>
                 <input
@@ -366,7 +365,7 @@ export const SiteEditorModal: React.FC<SiteEditorModalProps> = ({
                       heroSecondaryCta: e.target.value,
                     }))
                   }
-                  className="w-full min-h-[44px] px-3.5 border border-[#E2DDD5] bg-[#FAF9F6] text-[16px] sm:text-[13px] text-[#1C1B19] focus:outline-none focus:border-[#8A6B49]"
+                  className="w-full min-h-[44px] px-3.5 border border-[var(--lumina-border)] bg-[var(--lumina-surface-alt)] text-[16px] sm:text-[13px] text-[var(--lumina-ink)] focus:outline-none focus:border-[var(--lumina-accent)]"
                 />
               </div>
             </div>
@@ -375,16 +374,16 @@ export const SiteEditorModal: React.FC<SiteEditorModalProps> = ({
           {activeTab === "sections" && (
             <div className="space-y-6">
               {/* Marquee Ribbon Items */}
-              <div className="space-y-2.5 border-b border-[#E2DDD5] pb-5">
+              <div className="space-y-2.5 border-b border-[var(--lumina-border)] pb-5">
                 <div className="flex items-center justify-between gap-3">
-                  <span className="text-[10px] tracking-[0.16em] uppercase text-[#8C8275]">
+                  <span className="text-[10px] tracking-[0.16em] uppercase text-[var(--lumina-muted)]">
                     Dải chữ chạy ngang dưới ảnh bìa (tối đa 6 mục)
                   </span>
                   {draft.marqueeItems.length < 6 && (
                     <button
                       type="button"
                       onClick={addMarqueeItem}
-                      className="min-h-[36px] px-3 border border-[#E2DDD5] hover:border-[#8A6B49] text-[11px] uppercase tracking-[0.12em] inline-flex items-center gap-1 cursor-pointer"
+                      className="min-h-[36px] px-3 border border-[var(--lumina-border)] hover:border-[var(--lumina-accent)] text-[11px] uppercase tracking-[0.12em] text-[var(--lumina-ink)] inline-flex items-center gap-1 cursor-pointer"
                     >
                       <Plus className="w-3.5 h-3.5" />
                       <span>Thêm dòng</span>
@@ -401,14 +400,14 @@ export const SiteEditorModal: React.FC<SiteEditorModalProps> = ({
                         maxLength={100}
                         value={item}
                         onChange={(e) => updateMarqueeItem(idx, e.target.value)}
-                        className="flex-1 min-h-[44px] px-3.5 border border-[#E2DDD5] bg-[#FAF9F6] text-[16px] sm:text-[13px] text-[#1C1B19] focus:outline-none focus:border-[#8A6B49]"
+                        className="flex-1 min-h-[44px] px-3.5 border border-[var(--lumina-border)] bg-[var(--lumina-surface-alt)] text-[16px] sm:text-[13px] text-[var(--lumina-ink)] focus:outline-none focus:border-[var(--lumina-accent)]"
                       />
                       {draft.marqueeItems.length > 1 && (
                         <button
                           type="button"
                           onClick={() => removeMarqueeItem(idx)}
                           aria-label="Xóa dòng chữ chạy"
-                          className="min-h-[44px] min-w-[44px] border border-[#E2DDD5] hover:border-[#8B2E2E] text-[#8C8275] hover:text-[#8B2E2E] flex items-center justify-center cursor-pointer"
+                          className="min-h-[44px] min-w-[44px] border border-[var(--lumina-border)] hover:border-[var(--lumina-error)] text-[var(--lumina-muted)] hover:text-[var(--lumina-error)] flex items-center justify-center cursor-pointer"
                         >
                           <Trash2 className="w-4 h-4" />
                         </button>
@@ -421,7 +420,7 @@ export const SiteEditorModal: React.FC<SiteEditorModalProps> = ({
               {/* Feed Section Headings */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-[10px] tracking-[0.16em] uppercase text-[#8C8275] mb-1.5">
+                  <label className="block text-[10px] tracking-[0.16em] uppercase text-[var(--lumina-muted)] mb-1.5">
                     Nhãn phụ mục Bảng tin
                   </label>
                   <input
@@ -432,11 +431,11 @@ export const SiteEditorModal: React.FC<SiteEditorModalProps> = ({
                     onChange={(e) =>
                       setDraft((p) => ({ ...p, feedKicker: e.target.value }))
                     }
-                    className="w-full min-h-[44px] px-3.5 border border-[#E2DDD5] bg-[#FAF9F6] text-[16px] sm:text-[13px] text-[#1C1B19] focus:outline-none focus:border-[#8A6B49]"
+                    className="w-full min-h-[44px] px-3.5 border border-[var(--lumina-border)] bg-[var(--lumina-surface-alt)] text-[16px] sm:text-[13px] text-[var(--lumina-ink)] focus:outline-none focus:border-[var(--lumina-accent)]"
                   />
                 </div>
                 <div>
-                  <label className="block text-[10px] tracking-[0.16em] uppercase text-[#8C8275] mb-1.5">
+                  <label className="block text-[10px] tracking-[0.16em] uppercase text-[var(--lumina-muted)] mb-1.5">
                     Tiêu đề mục Bảng tin
                   </label>
                   <input
@@ -447,7 +446,7 @@ export const SiteEditorModal: React.FC<SiteEditorModalProps> = ({
                     onChange={(e) =>
                       setDraft((p) => ({ ...p, feedTitle: e.target.value }))
                     }
-                    className="w-full min-h-[44px] px-3.5 border border-[#E2DDD5] bg-[#FAF9F6] font-serif text-[20px] text-[#1C1B19] focus:outline-none focus:border-[#8A6B49]"
+                    className="w-full min-h-[44px] px-3.5 border border-[var(--lumina-border)] bg-[var(--lumina-surface-alt)] font-serif text-[20px] text-[var(--lumina-ink)] focus:outline-none focus:border-[var(--lumina-accent)]"
                   />
                 </div>
               </div>
@@ -455,7 +454,7 @@ export const SiteEditorModal: React.FC<SiteEditorModalProps> = ({
               {/* Gallery Section Headings */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-[10px] tracking-[0.16em] uppercase text-[#8C8275] mb-1.5">
+                  <label className="block text-[10px] tracking-[0.16em] uppercase text-[var(--lumina-muted)] mb-1.5">
                     Nhãn phụ mục Bộ sưu tập
                   </label>
                   <input
@@ -466,11 +465,11 @@ export const SiteEditorModal: React.FC<SiteEditorModalProps> = ({
                     onChange={(e) =>
                       setDraft((p) => ({ ...p, galleryKicker: e.target.value }))
                     }
-                    className="w-full min-h-[44px] px-3.5 border border-[#E2DDD5] bg-[#FAF9F6] text-[16px] sm:text-[13px] text-[#1C1B19] focus:outline-none focus:border-[#8A6B49]"
+                    className="w-full min-h-[44px] px-3.5 border border-[var(--lumina-border)] bg-[var(--lumina-surface-alt)] text-[16px] sm:text-[13px] text-[var(--lumina-ink)] focus:outline-none focus:border-[var(--lumina-accent)]"
                   />
                 </div>
                 <div>
-                  <label className="block text-[10px] tracking-[0.16em] uppercase text-[#8C8275] mb-1.5">
+                  <label className="block text-[10px] tracking-[0.16em] uppercase text-[var(--lumina-muted)] mb-1.5">
                     Tiêu đề mục Bộ sưu tập
                   </label>
                   <input
@@ -481,7 +480,7 @@ export const SiteEditorModal: React.FC<SiteEditorModalProps> = ({
                     onChange={(e) =>
                       setDraft((p) => ({ ...p, galleryTitle: e.target.value }))
                     }
-                    className="w-full min-h-[44px] px-3.5 border border-[#E2DDD5] bg-[#FAF9F6] font-serif text-[20px] text-[#1C1B19] focus:outline-none focus:border-[#8A6B49]"
+                    className="w-full min-h-[44px] px-3.5 border border-[var(--lumina-border)] bg-[var(--lumina-surface-alt)] font-serif text-[20px] text-[var(--lumina-ink)] focus:outline-none focus:border-[var(--lumina-accent)]"
                   />
                 </div>
               </div>
@@ -489,7 +488,7 @@ export const SiteEditorModal: React.FC<SiteEditorModalProps> = ({
               {/* Stats Section Headings */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-[10px] tracking-[0.16em] uppercase text-[#8C8275] mb-1.5">
+                  <label className="block text-[10px] tracking-[0.16em] uppercase text-[var(--lumina-muted)] mb-1.5">
                     Nhãn phụ mục Thống kê
                   </label>
                   <input
@@ -500,11 +499,11 @@ export const SiteEditorModal: React.FC<SiteEditorModalProps> = ({
                     onChange={(e) =>
                       setDraft((p) => ({ ...p, statsKicker: e.target.value }))
                     }
-                    className="w-full min-h-[44px] px-3.5 border border-[#E2DDD5] bg-[#FAF9F6] text-[16px] sm:text-[13px] text-[#1C1B19] focus:outline-none focus:border-[#8A6B49]"
+                    className="w-full min-h-[44px] px-3.5 border border-[var(--lumina-border)] bg-[var(--lumina-surface-alt)] text-[16px] sm:text-[13px] text-[var(--lumina-ink)] focus:outline-none focus:border-[var(--lumina-accent)]"
                   />
                 </div>
                 <div>
-                  <label className="block text-[10px] tracking-[0.16em] uppercase text-[#8C8275] mb-1.5">
+                  <label className="block text-[10px] tracking-[0.16em] uppercase text-[var(--lumina-muted)] mb-1.5">
                     Tiêu đề mục Thống kê
                   </label>
                   <input
@@ -515,7 +514,7 @@ export const SiteEditorModal: React.FC<SiteEditorModalProps> = ({
                     onChange={(e) =>
                       setDraft((p) => ({ ...p, statsTitle: e.target.value }))
                     }
-                    className="w-full min-h-[44px] px-3.5 border border-[#E2DDD5] bg-[#FAF9F6] font-serif text-[20px] text-[#1C1B19] focus:outline-none focus:border-[#8A6B49]"
+                    className="w-full min-h-[44px] px-3.5 border border-[var(--lumina-border)] bg-[var(--lumina-surface-alt)] font-serif text-[20px] text-[var(--lumina-ink)] focus:outline-none focus:border-[var(--lumina-accent)]"
                   />
                 </div>
               </div>
@@ -525,7 +524,7 @@ export const SiteEditorModal: React.FC<SiteEditorModalProps> = ({
           {activeTab === "footer" && (
             <div className="space-y-4">
               <div>
-                <label className="block text-[10px] tracking-[0.16em] uppercase text-[#8C8275] mb-1.5">
+                <label className="block text-[10px] tracking-[0.16em] uppercase text-[var(--lumina-muted)] mb-1.5">
                   Dòng giới thiệu bên cạnh tên thương hiệu (Footer trái)
                 </label>
                 <input
@@ -536,12 +535,12 @@ export const SiteEditorModal: React.FC<SiteEditorModalProps> = ({
                   onChange={(e) =>
                     setDraft((p) => ({ ...p, footerTagline: e.target.value }))
                   }
-                  className="w-full min-h-[44px] px-3.5 border border-[#E2DDD5] bg-[#FAF9F6] text-[16px] sm:text-[13px] text-[#1C1B19] focus:outline-none focus:border-[#8A6B49]"
+                  className="w-full min-h-[44px] px-3.5 border border-[var(--lumina-border)] bg-[var(--lumina-surface-alt)] text-[16px] sm:text-[13px] text-[var(--lumina-ink)] focus:outline-none focus:border-[var(--lumina-accent)]"
                 />
               </div>
 
               <div>
-                <label className="block text-[10px] tracking-[0.16em] uppercase text-[#8C8275] mb-1.5">
+                <label className="block text-[10px] tracking-[0.16em] uppercase text-[var(--lumina-muted)] mb-1.5">
                   Ghi chú chân trang (Footer phải)
                 </label>
                 <input
@@ -552,14 +551,14 @@ export const SiteEditorModal: React.FC<SiteEditorModalProps> = ({
                   onChange={(e) =>
                     setDraft((p) => ({ ...p, footerNote: e.target.value }))
                   }
-                  className="w-full min-h-[44px] px-3.5 border border-[#E2DDD5] bg-[#FAF9F6] text-[16px] sm:text-[13px] text-[#1C1B19] focus:outline-none focus:border-[#8A6B49]"
+                  className="w-full min-h-[44px] px-3.5 border border-[var(--lumina-border)] bg-[var(--lumina-surface-alt)] text-[16px] sm:text-[13px] text-[var(--lumina-ink)] focus:outline-none focus:border-[var(--lumina-accent)]"
                 />
               </div>
             </div>
           )}
 
           {errorMsg && (
-            <div className="border border-[#8B2E2E]/40 bg-[#FAF9F6] p-3.5 flex items-start gap-2.5 text-[13px] text-[#8B2E2E]">
+            <div className="border border-[var(--lumina-error)]/40 bg-[var(--lumina-surface-alt)] p-3.5 flex items-start gap-2.5 text-[13px] text-[var(--lumina-error)]">
               <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
               <span>{errorMsg}</span>
             </div>
@@ -567,14 +566,14 @@ export const SiteEditorModal: React.FC<SiteEditorModalProps> = ({
         </form>
 
         {/* Pinned Thumb-Zone Footer Controls */}
-        <div className="shrink-0 px-4 sm:px-7 py-3 sm:py-4 border-t border-[#E2DDD5] bg-[#FAF9F6] pb-safe flex flex-wrap items-center justify-between gap-2.5 sm:gap-3">
+        <div className="shrink-0 px-4 sm:px-7 py-3 sm:py-4 border-t border-[var(--lumina-border)] bg-[var(--lumina-surface-alt)] pb-safe flex flex-wrap items-center justify-between gap-2.5 sm:gap-3">
           <button
             type="button"
             onClick={() => {
               setDraft(DEFAULT_SITE_CONTENT);
               setPendingHeroDataUrl(null);
             }}
-            className="min-h-[44px] px-3 sm:px-4 border border-[#E2DDD5] bg-white text-[#8C8275] hover:text-[#1C1B19] hover:border-[#1C1B19] text-[10px] sm:text-[11px] font-medium tracking-[0.12em] sm:tracking-[0.14em] uppercase inline-flex items-center gap-1.5 sm:gap-2 transition-colors cursor-pointer"
+            className="min-h-[44px] px-3 sm:px-4 border border-[var(--lumina-border)] bg-[var(--lumina-surface)] text-[var(--lumina-muted)] hover:text-[var(--lumina-ink)] hover:border-[var(--lumina-accent)] text-[10px] sm:text-[11px] font-medium tracking-[0.12em] sm:tracking-[0.14em] uppercase inline-flex items-center gap-1.5 sm:gap-2 transition-colors cursor-pointer"
           >
             <RotateCcw className="w-3.5 h-3.5" />
             <span className="hidden sm:inline">Khôi phục mặc định</span>
@@ -585,7 +584,7 @@ export const SiteEditorModal: React.FC<SiteEditorModalProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="min-h-[44px] px-4 sm:px-5 border border-[#E2DDD5] bg-white text-[#1C1B19] hover:border-[#1C1B19] text-[11px] font-medium tracking-[0.16em] uppercase transition-colors cursor-pointer"
+              className="min-h-[44px] px-4 sm:px-5 border border-[var(--lumina-border)] bg-[var(--lumina-surface)] text-[var(--lumina-ink)] hover:border-[var(--lumina-accent)] text-[11px] font-medium tracking-[0.16em] uppercase transition-colors cursor-pointer"
             >
               Hủy
             </button>
@@ -593,7 +592,7 @@ export const SiteEditorModal: React.FC<SiteEditorModalProps> = ({
               type="submit"
               form="site-editor-form"
               disabled={isSaving || isCompressingHero}
-              className="flex-1 sm:flex-none min-h-[44px] px-5 sm:px-6 bg-[#1C1B19] hover:bg-[#8A6B49] disabled:opacity-50 text-white text-[11px] font-medium tracking-[0.14em] sm:tracking-[0.16em] uppercase inline-flex items-center justify-center gap-2 transition-colors cursor-pointer active:scale-95"
+              className="flex-1 sm:flex-none min-h-[44px] px-5 sm:px-6 bg-[var(--lumina-btn-bg)] hover:bg-[var(--lumina-accent)] disabled:opacity-50 text-[var(--lumina-btn-fg)] hover:text-[var(--lumina-accent-fg)] text-[11px] font-medium tracking-[0.14em] sm:tracking-[0.16em] uppercase inline-flex items-center justify-center gap-2 transition-colors cursor-pointer active:scale-95"
             >
               {isSaving ? (
                 <Loader2 className="w-4 h-4 animate-spin" />

@@ -139,12 +139,12 @@ export const StatsView: React.FC<StatsViewProps> = ({
   return (
     <section className="max-w-7xl mx-auto px-4 sm:px-8 py-10 sm:py-14 space-y-10">
       {/* Header */}
-      <div className="border-b border-[#E2DDD5] pb-6 flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+      <div className="border-b border-[var(--lumina-border)] pb-6 flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
-          <p className="text-[11px] tracking-[0.18em] uppercase text-[#8C8275] mb-2">
+          <p className="text-[11px] tracking-[0.18em] uppercase text-[var(--lumina-muted)] mb-2">
             {siteContent.statsKicker}
           </p>
-          <h2 className="font-serif text-[34px] sm:text-[42px] font-normal text-[#1C1B19] leading-tight">
+          <h2 className="font-serif text-[34px] sm:text-[42px] font-normal text-[var(--lumina-ink)] leading-tight">
             {siteContent.statsTitle}
           </h2>
         </div>
@@ -153,7 +153,7 @@ export const StatsView: React.FC<StatsViewProps> = ({
           <button
             type="button"
             onClick={() => onOpenSiteEditor("sections")}
-            className="min-h-[40px] px-4 border border-[#8A6B49] bg-white text-[#8A6B49] hover:bg-[#8A6B49] hover:text-white text-[11px] tracking-[0.14em] uppercase inline-flex items-center gap-2 transition-colors cursor-pointer self-start sm:self-auto"
+            className="min-h-[40px] px-4 border border-[var(--lumina-accent)] bg-[var(--lumina-surface)] text-[var(--lumina-accent)] hover:bg-[var(--lumina-accent)] hover:text-[var(--lumina-accent-fg)] text-[11px] tracking-[0.14em] uppercase inline-flex items-center gap-2 transition-colors cursor-pointer self-start sm:self-auto"
           >
             <Pencil className="w-3.5 h-3.5" />
             <span>Sửa tiêu đề mục</span>
@@ -166,16 +166,16 @@ export const StatsView: React.FC<StatsViewProps> = ({
         {kpiCards.map((kpi) => (
           <div
             key={kpi.label}
-            className="bg-white border border-[#E2DDD5] hover:border-[#8A6B49] p-4 sm:p-7 flex flex-col justify-between gap-3 sm:gap-4 transition-all duration-300 hover:-translate-y-0.5"
+            className="bg-[var(--lumina-surface)] border border-[var(--lumina-border)] hover:border-[var(--lumina-accent)] p-4 sm:p-7 flex flex-col justify-between gap-3 sm:gap-4 transition-all duration-300 hover:-translate-y-0.5"
           >
-            <span className="text-[10px] tracking-[0.14em] sm:tracking-[0.16em] uppercase text-[#8C8275]">
+            <span className="text-[10px] tracking-[0.14em] sm:tracking-[0.16em] uppercase text-[var(--lumina-muted)]">
               {kpi.label}
             </span>
             <div className="flex flex-wrap items-baseline gap-1.5 sm:gap-2.5">
-              <span className="font-serif text-[34px] sm:text-[50px] leading-none text-[#1C1B19] tabular-nums">
+              <span className="font-serif text-[34px] sm:text-[50px] leading-none text-[var(--lumina-ink)] tabular-nums">
                 {kpi.value}
               </span>
-              <span className="text-[11px] sm:text-[12px] text-[#8C8275]">
+              <span className="text-[11px] sm:text-[12px] text-[var(--lumina-muted)]">
                 {kpi.unit}
               </span>
             </div>
@@ -186,17 +186,17 @@ export const StatsView: React.FC<StatsViewProps> = ({
       {/* Mood Distribution + Context Breakdown */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         {/* Mood Distribution Chart */}
-        <div className="lg:col-span-7 bg-white border border-[#E2DDD5] p-6 sm:p-8 space-y-6">
-          <div className="flex items-center justify-between gap-4 border-b border-[#E2DDD5] pb-4">
+        <div className="lg:col-span-7 bg-[var(--lumina-surface)] border border-[var(--lumina-border)] p-6 sm:p-8 space-y-6">
+          <div className="flex items-center justify-between gap-4 border-b border-[var(--lumina-border)] pb-4">
             <div>
-              <p className="text-[10px] tracking-[0.16em] uppercase text-[#8C8275] mb-1">
+              <p className="text-[10px] tracking-[0.16em] uppercase text-[var(--lumina-muted)] mb-1">
                 Biểu đồ phân bố tâm trạng
               </p>
-              <h3 className="font-serif text-[26px] text-[#1C1B19] font-normal">
+              <h3 className="font-serif text-[26px] text-[var(--lumina-ink)] font-normal">
                 Phong cách lời bình
               </h3>
             </div>
-            <span className="text-[11px] text-[#8C8275] hidden sm:inline">
+            <span className="text-[11px] text-[var(--lumina-muted)] hidden sm:inline">
               Bấm vào mục để lọc bảng tin
             </span>
           </div>
@@ -214,16 +214,16 @@ export const StatsView: React.FC<StatsViewProps> = ({
                   className="w-full text-left group cursor-pointer py-1.5"
                 >
                   <div className="flex items-center justify-between text-[13px] mb-2">
-                    <span className="font-medium text-[#1C1B19] group-hover:text-[#8A6B49] transition-colors">
+                    <span className="font-medium text-[var(--lumina-ink)] group-hover:text-[var(--lumina-accent)] transition-colors">
                       {item.style}
                     </span>
-                    <span className="text-[#8C8275] tabular-nums">
+                    <span className="text-[var(--lumina-muted)] tabular-nums">
                       {item.count} bài · {item.pct}%
                     </span>
                   </div>
-                  <div className="w-full h-3 bg-[#F5F3EF] border border-[#E2DDD5] overflow-hidden">
+                  <div className="w-full h-3 bg-[var(--lumina-surface-alt)] border border-[var(--lumina-border)] overflow-hidden">
                     <div
-                      className="w-full h-full bg-[#8A6B49] origin-left transition-transform duration-700 ease-out"
+                      className="w-full h-full bg-[var(--lumina-accent)] origin-left transition-transform duration-700 ease-out"
                       style={{ transform: `scaleX(${targetScale})` }}
                     />
                   </div>
@@ -234,27 +234,29 @@ export const StatsView: React.FC<StatsViewProps> = ({
         </div>
 
         {/* Context Distribution */}
-        <div className="lg:col-span-5 bg-white border border-[#E2DDD5] p-6 sm:p-8 space-y-5">
-          <div className="border-b border-[#E2DDD5] pb-4">
-            <p className="text-[10px] tracking-[0.16em] uppercase text-[#8C8275] mb-1">
+        <div className="lg:col-span-5 bg-[var(--lumina-surface)] border border-[var(--lumina-border)] p-6 sm:p-8 space-y-5">
+          <div className="border-b border-[var(--lumina-border)] pb-4">
+            <p className="text-[10px] tracking-[0.16em] uppercase text-[var(--lumina-muted)] mb-1">
               Chủ đề đời thường
             </p>
-            <h3 className="font-serif text-[26px] text-[#1C1B19] font-normal">
+            <h3 className="font-serif text-[26px] text-[var(--lumina-ink)] font-normal">
               Ngữ cảnh nổi bật
             </h3>
           </div>
 
           {stats.contextCounts.length === 0 ? (
-            <p className="text-[13px] text-[#8C8275]">Chưa có dữ liệu ngữ cảnh.</p>
+            <p className="text-[13px] text-[var(--lumina-muted)]">
+              Chưa có dữ liệu ngữ cảnh.
+            </p>
           ) : (
             <div className="space-y-3">
               {stats.contextCounts.map((item) => (
                 <div
                   key={item.ctx}
-                  className="flex items-center justify-between text-[13px] border-b border-[#F5F3EF] pb-2.5 last:border-b-0 last:pb-0"
+                  className="flex items-center justify-between text-[13px] border-b border-[var(--lumina-border-soft)] pb-2.5 last:border-b-0 last:pb-0"
                 >
-                  <span className="text-[#1C1B19]">{item.ctx}</span>
-                  <span className="text-[#8C8275] tabular-nums">
+                  <span className="text-[var(--lumina-ink)]">{item.ctx}</span>
+                  <span className="text-[var(--lumina-muted)] tabular-nums">
                     {item.count} bài ({item.pct}%)
                   </span>
                 </div>

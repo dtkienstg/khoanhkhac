@@ -30,7 +30,11 @@ interface AuthModalProps {
   adminUsername: string | null;
   firebaseUser: User | null;
   onClose: () => void;
-  onAdminAuthenticated: (token: string, username: string) => void;
+  onAdminAuthenticated: (
+    token: string,
+    username: string,
+    firebaseSynced?: boolean
+  ) => void;
   onLogout: () => void;
 }
 
@@ -98,7 +102,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     setConfirmPassword("");
     setLinkPassword("");
     setLinkConfirmPassword("");
-    setShowCloudSyncOptions(false);
+    setShowCloudSyncOptions(!isFirebaseAdmin || !hasPasswordLinked);
     setIsLoadingStatus(true);
 
     fetch("/api/auth/status", {
@@ -239,7 +243,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             setRequiresSetup(false);
             onAdminAuthenticated(
               setupData.token,
-              setupData.username || expectedUsername
+              setupData.username || expectedUsername,
+              fbRes.ok
             );
             onCloseRef.current();
             return;
@@ -272,12 +277,16 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         };
 
         if (loginRes.ok && loginData.token) {
-          // Optionally sync Firebase Auth quietly in background without blocking or nagging
-          await trySilentFirebaseEmailLogin(trimmedUser, password).catch(() => null);
+          // Sync Firebase Auth in background so edits save directly to Firestore across devices
+          const fbRes = await trySilentFirebaseEmailLogin(
+            trimmedUser,
+            password
+          ).catch(() => ({ ok: false }));
           setPassword("");
           onAdminAuthenticated(
             loginData.token,
-            loginData.username || expectedUsername
+            loginData.username || expectedUsername,
+            fbRes.ok
           );
           onCloseRef.current();
           return;
@@ -492,10 +501,12 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 {showCloudSyncOptions && (
                   <div className="px-4 pb-4 pt-2 border-t border-[#E2DDD5] space-y-3 bg-[#FAF9F6]">
                     {!isFirebaseAdmin ? (
-                      <div className="space-y-2">
-                        <p className="text-[12px] text-[#8C8275] leading-relaxed">
-                          Nếu muốn đồng bộ bài đăng mới sang thiết bị khác qua
-                          Firestore, có thể kết nối tài khoản Firebase tại đây:
+                      <div className="space-y-2.5">
+                        <p className="text-[12px] text-[#8B2E2E] leading-relaxed">
+                          Hiện các bài đăng/sửa chỉ lưu tạm trên thiết bị này. Để
+                          khi sửa bài trên thiết bị khác dữ liệu tự động đồng bộ
+                          qua Firebase Firestore, hãy kết nối 1 lần để gắn mật khẩu
+                          admin cho Firebase:
                         </p>
                         <button
                           type="button"
@@ -508,7 +519,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                           ) : (
                             <ShieldCheck className="w-4 h-4" />
                           )}
-                          <span>Kết nối Firebase</span>
+                          <span>Kết nối &amp; Gắn mật khẩu đồng bộ</span>
                         </button>
                       </div>
                     ) : (
@@ -522,9 +533,14 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                           <span>
                             {hasPasswordLinked
                               ? "Đổi mật khẩu đồng bộ Firebase"
-                              : "Gắn mật khẩu lên Firebase"}
+                              : "Gắn mật khẩu lên Firebase (chỉ làm 1 lần)"}
                           </span>
                         </div>
+                        <p className="text-[11px] text-[#8C8275] leading-relaxed">
+                          {hasPasswordLinked
+                            ? "Đồng bộ đa thiết bị đang bật. Mọi sửa đổi được tự động lưu lên Firebase Firestore."
+                            : "Nhập mật khẩu admin tại đây 1 lần. Sau đó trên mọi thiết bị khác chỉ cần nhập 'admin' + mật khẩu là tự đồng bộ Firebase mà không cần qua Gmail."}
+                        </p>
                         <input
                           type="password"
                           autoComplete="new-password"

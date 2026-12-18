@@ -9,6 +9,8 @@ import {
   Database,
   Pencil,
   KeyRound,
+  Cloud,
+  CloudOff,
 } from "lucide-react";
 import { SiteContent, SiteEditorTab, TabKey } from "../types";
 
@@ -16,6 +18,7 @@ interface HeaderProps {
   activeTab: TabKey;
   siteContent: SiteContent;
   isAdmin: boolean;
+  isFirebaseAdmin: boolean;
   isEditMode: boolean;
   canSeedCloud: boolean;
   scrollProgress: number;
@@ -35,6 +38,7 @@ export const Header: React.FC<HeaderProps> = ({
   activeTab,
   siteContent,
   isAdmin,
+  isFirebaseAdmin,
   isEditMode,
   canSeedCloud,
   scrollProgress,
@@ -99,6 +103,25 @@ export const Header: React.FC<HeaderProps> = ({
               >
                 <Pencil className="w-3 h-3" />
                 <span>{isEditMode ? "Đang bật sửa trang" : "Sửa toàn trang"}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={onOpenAuth}
+                className={`inline-flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer py-1 ${
+                  isFirebaseAdmin
+                    ? "text-[#8A6B49] hover:text-[#1C1B19]"
+                    : "text-[#8B2E2E] hover:text-[#1C1B19]"
+                }`}
+              >
+                {isFirebaseAdmin ? (
+                  <Cloud className="w-3 h-3" />
+                ) : (
+                  <CloudOff className="w-3 h-3" />
+                )}
+                <span>
+                  {isFirebaseAdmin ? "Đồng bộ Cloud" : "Chỉ lưu máy này · Bật đồng bộ"}
+                </span>
               </button>
 
               <button

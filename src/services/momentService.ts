@@ -1,6 +1,7 @@
 import {
   collection,
   deleteDoc,
+  deleteField,
   doc,
   getDocs,
   limit,
@@ -552,6 +553,7 @@ export interface CreateMomentInput {
   capturedAt?: string;
   locationLabel?: string;
   coordinates?: GeoCoordinates;
+  likes?: number;
   visualAnalysis: VisualAnalysis;
   authorUid: string;
 }
@@ -600,7 +602,10 @@ export async function createMomentInFirestore(
       hashtags: sanitizeHashtags(input.hashtags),
       style: input.style,
       context: input.context,
-      likes: 0,
+      likes:
+        typeof input.likes === "number" && input.likes >= 0
+          ? Math.floor(input.likes)
+          : 0,
       isPublished: true,
       authorUid: input.authorUid.slice(0, 128),
       visualAnalysis: sanitizeVisualAnalysis(input.visualAnalysis),
@@ -673,9 +678,13 @@ export async function updateMomentInFirestore(
     if (patch.capturedAt && !Number.isNaN(new Date(patch.capturedAt).getTime())) {
       updatePayload.capturedAt = patch.capturedAt.slice(0, 40);
     }
-    const cleanCoords = sanitizeCoordinates(patch.coordinates);
-    if (cleanCoords) {
-      updatePayload.coordinates = cleanCoords;
+    if (patch.coordinates === null) {
+      updatePayload.coordinates = deleteField();
+    } else {
+      const cleanCoords = sanitizeCoordinates(patch.coordinates);
+      if (cleanCoords) {
+        updatePayload.coordinates = cleanCoords;
+      }
     }
     if (patch.imageUrls && patch.imageUrls.length > 0) {
       const cleanedUrls = patch.imageUrls

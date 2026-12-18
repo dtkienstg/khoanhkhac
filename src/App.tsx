@@ -21,7 +21,7 @@ import {
   User,
 } from "firebase/auth";
 import { ADMIN_EMAIL, auth } from "./firebase";
-import { DEFAULT_SITE_CONTENT, SAMPLE_POSTS } from "./data/samplePosts";
+import { DEFAULT_SITE_CONTENT, getPostImages, SAMPLE_POSTS } from "./data/samplePosts";
 import {
   CaptionStyle,
   CommentItem,
@@ -44,8 +44,10 @@ import {
 } from "./utils/momentMenus";
 import {
   addCommentToMomentInFirestore,
+  createMomentInFirestore,
   deleteCommentFromMomentInFirestore,
   deleteMomentInFirestore,
+  resolveMomentMediaForSave,
   saveSiteContentInFirestore,
   seedSampleMomentsToFirestore,
   subscribeMoments,
@@ -521,15 +523,71 @@ export default function App() {
       coordinates?: GeoCoordinates | null;
       likes?: number;
       visualAnalysis?: VisualAnalysis;
-    }
+    },
+    options?: { silent?: boolean }
   ) => {
     if (!isAdmin) return;
     const target = posts.find((p) => p.id === postId);
     if (!target) return;
 
-    if (isFirebaseAdmin && !target.isLocalSample && !target.isLocalOnly) {
-      await updateMomentInFirestore(postId, patch);
-      showToast("Đã cập nhật khoảnh khắc lên Firestore.");
+    if (isFirebaseAdmin && firebaseUser?.uid) {
+      if (!target.isLocalSample && !target.isLocalOnly) {
+        await updateMomentInFirestore(postId, patch);
+      } else {
+        const rawUrls =
+          patch.imageUrls && patch.imageUrls.length > 0
+            ? patch.imageUrls
+            : getPostImages(target);
+        const rawPaths =
+          patch.storagePaths ??
+          target.storagePaths ??
+          (target.storagePath ? [target.storagePath] : []);
+        const needsMediaUpload = rawUrls.some((u) => u.startsWith("data:"));
+        const media = needsMediaUpload
+          ? await resolveMomentMediaForSave(
+              rawUrls.map((src, idx) => ({ src, storagePath: rawPaths[idx] })),
+              postId,
+              firebaseUser.uid
+            )
+          : {
+              imageUrl: patch.imageUrl ?? rawUrls[0] ?? target.imageUrl,
+              imageUrls: rawUrls,
+              storagePath: patch.storagePath ?? rawPaths[0],
+              storagePaths: rawPaths,
+            };
+
+        await createMomentInFirestore({
+          id: postId,
+          imageUrl: media.imageUrl,
+          imageUrls: media.imageUrls,
+          storagePath: media.storagePath,
+          storagePaths: media.storagePaths,
+          caption: patch.caption,
+          hashtags: patch.hashtags,
+          style: patch.style,
+          context: patch.context,
+          timeOfDay: patch.timeOfDay ?? target.timeOfDay,
+          capturedAt: patch.capturedAt ?? target.capturedAt ?? target.createdAt,
+          locationLabel: patch.locationLabel,
+          coordinates:
+            patch.coordinates === null
+              ? undefined
+              : (patch.coordinates ?? target.coordinates),
+          likes: patch.likes ?? target.likes,
+          visualAnalysis: patch.visualAnalysis ?? target.visualAnalysis,
+          authorUid: firebaseUser.uid,
+        });
+      }
+
+      setLocalAdminPosts((prev) => {
+        if (!prev.some((p) => p.id === postId)) return prev;
+        const next = prev.filter((p) => p.id !== postId);
+        saveLocalJson(LOCAL_ADMIN_POSTS_KEY, next);
+        return next;
+      });
+      if (!options?.silent) {
+        showToast("Đã lưu thay đổi lên Firebase (đồng bộ mọi thiết bị).");
+      }
       return;
     }
 
@@ -560,7 +618,11 @@ export default function App() {
       saveLocalJson(LOCAL_ADMIN_POSTS_KEY, next);
       return next;
     });
-    showToast("Đã lưu thay đổi khoảnh khắc.");
+    if (!options?.silent) {
+      showToast(
+        "Đã lưu trên máy này (chưa đồng bộ Cloud sang thiết bị khác)."
+      );
+    }
   };
 
   const handleSaveSiteContent = async (nextContent: SiteContent) => {
@@ -569,13 +631,13 @@ export default function App() {
       await saveSiteContentInFirestore(nextContent, firebaseUser.uid);
       setLocalSiteContent(null);
       window.localStorage.removeItem(LOCAL_SITE_CONTENT_KEY);
-      showToast("Đã cập nhật nội dung trang web lên Firestore.");
+      showToast("Đã cập nhật nội dung trang web lên Firebase (mọi thiết bị).");
       return;
     }
 
     setLocalSiteContent(nextContent);
     saveLocalJson(LOCAL_SITE_CONTENT_KEY, nextContent);
-    showToast("Đã cập nhật nội dung trang web.");
+    showToast("Đã lưu nội dung trang web trên máy này (chưa đồng bộ Cloud).");
   };
 
   const handleConfirmDelete = async () => {
@@ -696,6 +758,7 @@ export default function App() {
         activeTab={activeTab}
         siteContent={effectiveSiteContent}
         isAdmin={isAdmin}
+        isFirebaseAdmin={isFirebaseAdmin}
         isEditMode={isEditMode}
         canSeedCloud={isFirebaseAdmin && cloudMoments.length === 0}
         scrollProgress={scrollProgress}
@@ -1422,11 +1485,15 @@ export default function App() {
         adminUsername={adminUsername}
         firebaseUser={firebaseUser}
         onClose={() => setIsAuthOpen(false)}
-        onAdminAuthenticated={(token, uname) => {
+        onAdminAuthenticated={(token, uname, firebaseSynced) => {
           setAdminToken(token);
           setAdminUsername(uname);
           setIsEditMode(true);
-          showToast(`Đã đăng nhập quyền Admin (${uname}) và bật chế độ sửa trang.`);
+          showToast(
+            firebaseSynced
+              ? `Đã đăng nhập Admin (${uname}) · Đồng bộ đa thiết bị qua Firebase.`
+              : `Đã đăng nhập Admin (${uname}) · Lưu trên máy này (chưa bật đồng bộ Cloud).`
+          );
         }}
         onLogout={handleLogout}
       />
@@ -1446,7 +1513,7 @@ export default function App() {
           showToast(
             isFirebaseAdmin
               ? "Đã lưu khoảnh khắc lên Firebase và đồng bộ đa thiết bị."
-              : "Đã đăng khoảnh khắc mới thành công."
+              : "Đã đăng trên máy này (chưa đồng bộ Cloud sang thiết bị khác)."
           );
           window.setTimeout(() => {
             feedSectionRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -1457,8 +1524,13 @@ export default function App() {
       <EditPostModal
         post={postToEdit}
         firebaseUid={isFirebaseAdmin && firebaseUser ? firebaseUser.uid : null}
+        isFirebaseAdmin={isFirebaseAdmin}
         getAuthToken={getAuthToken}
         onClose={() => setPostToEdit(null)}
+        onOpenAuth={() => {
+          setPostToEdit(null);
+          setIsAuthOpen(true);
+        }}
         onSave={handleEditSave}
       />
 

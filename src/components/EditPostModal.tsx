@@ -7,6 +7,9 @@ import {
   Plus,
   Trash2,
   Star,
+  Check,
+  Cloud,
+  CloudOff,
 } from "lucide-react";
 import { getPostImages } from "../data/samplePosts";
 import { getEffectiveTimeOfDay } from "../utils/momentMenus";
@@ -30,8 +33,10 @@ import { AiRewriteBar } from "./AiRewriteBar";
 interface EditPostModalProps {
   post: MomentPost | null;
   firebaseUid: string | null;
+  isFirebaseAdmin: boolean;
   getAuthToken: () => Promise<string | null>;
   onClose: () => void;
+  onOpenAuth?: () => void;
   onSave: (
     postId: string,
     patch: {
@@ -49,7 +54,8 @@ interface EditPostModalProps {
       coordinates?: GeoCoordinates | null;
       likes?: number;
       visualAnalysis?: VisualAnalysis;
-    }
+    },
+    options?: { silent?: boolean }
   ) => Promise<void>;
 }
 
@@ -73,11 +79,18 @@ const CONTEXTS: DetectedContext[] = [
 export const EditPostModal: React.FC<EditPostModalProps> = ({
   post,
   firebaseUid,
+  isFirebaseAdmin,
   getAuthToken,
   onClose,
+  onOpenAuth,
   onSave,
 }) => {
   const fileRef = useRef<HTMLInputElement>(null);
+  const initializedPostIdRef = useRef<string | null>(null);
+  const lastSavedFingerprintRef = useRef<string>("");
+  const autoSaveTimerRef = useRef<number | null>(null);
+  const inFlightSaveRef = useRef<Promise<boolean> | null>(null);
+
   const [caption, setCaption] = useState("");
   const [hashtagsText, setHashtagsText] = useState("");
   const [style, setStyle] = useState<CaptionStyle>("Thơ mộng");
@@ -94,31 +107,94 @@ export const EditPostModal: React.FC<EditPostModalProps> = ({
   const [mediaDirty, setMediaDirty] = useState(false);
   const [isProcessingImg, setIsProcessingImg] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
+  const [autoSaveState, setAutoSaveState] = useState<
+    "idle" | "pending" | "saving" | "saved" | "error"
+  >("idle");
   const [errorMsg, setErrorMsg] = useState("");
 
+  const buildFingerprint = (vals: {
+    caption: string;
+    hashtagsText: string;
+    style: CaptionStyle;
+    context: DetectedContext;
+    timeOfDay: "auto" | TimeOfDayKey;
+    capturedAtIso: string;
+    locationLabel: string;
+    coordinates?: GeoCoordinates;
+    likesCount: number;
+    mediaKeys: string[];
+  }) =>
+    JSON.stringify({
+      c: vals.caption.trim(),
+      h: vals.hashtagsText.trim(),
+      s: vals.style,
+      x: vals.context,
+      t: vals.timeOfDay,
+      d: vals.capturedAtIso,
+      l: vals.locationLabel.trim(),
+      g: vals.coordinates ?? null,
+      k: Math.max(0, Math.floor(vals.likesCount)),
+      m: vals.mediaKeys,
+    });
+
   useEffect(() => {
-    if (!post) return;
-    setCaption(post.caption);
-    setHashtagsText(post.hashtags.join(" "));
-    setStyle(post.style);
-    setContext(post.context);
-    setTimeOfDay(getEffectiveTimeOfDay(post));
-    setCapturedAtIso(getDisplayDate(post));
-    setLocationLabel(post.locationLabel ?? "");
-    setCoordinates(post.coordinates);
-    setLikesCount(post.likes);
+    if (!post) {
+      initializedPostIdRef.current = null;
+      lastSavedFingerprintRef.current = "";
+      if (autoSaveTimerRef.current) {
+        window.clearTimeout(autoSaveTimerRef.current);
+        autoSaveTimerRef.current = null;
+      }
+      return;
+    }
+
+    if (initializedPostIdRef.current === post.id) return;
+    initializedPostIdRef.current = post.id;
+
+    const initCaption = post.caption;
+    const initTags = post.hashtags.join(" ");
+    const initStyle = post.style;
+    const initContext = post.context;
+    const initTod = getEffectiveTimeOfDay(post);
+    const initDate = getDisplayDate(post);
+    const initLoc = post.locationLabel ?? "";
+    const initCoords = post.coordinates;
+    const initLikes = post.likes;
 
     const imgs = getPostImages(post);
     const paths = post.storagePaths ?? (post.storagePath ? [post.storagePath] : []);
-    setMediaItems(
-      imgs.map((src, idx) => ({
-        id: `ed_${idx}_${post.id}`,
-        src,
-        storagePath: paths[idx],
-      }))
-    );
+    const initMedia = imgs.map((src, idx) => ({
+      id: `ed_${idx}_${post.id}`,
+      src,
+      storagePath: paths[idx],
+    }));
+
+    setCaption(initCaption);
+    setHashtagsText(initTags);
+    setStyle(initStyle);
+    setContext(initContext);
+    setTimeOfDay(initTod);
+    setCapturedAtIso(initDate);
+    setLocationLabel(initLoc);
+    setCoordinates(initCoords);
+    setLikesCount(initLikes);
+    setMediaItems(initMedia);
     setMediaDirty(false);
+    setAutoSaveState("idle");
     setErrorMsg("");
+
+    lastSavedFingerprintRef.current = buildFingerprint({
+      caption: initCaption,
+      hashtagsText: initTags,
+      style: initStyle,
+      context: initContext,
+      timeOfDay: initTod,
+      capturedAtIso: initDate,
+      locationLabel: initLoc,
+      coordinates: initCoords,
+      likesCount: initLikes,
+      mediaKeys: initMedia.map((m) => m.id),
+    });
   }, [post]);
 
   useEffect(() => {
@@ -133,6 +209,160 @@ export const EditPostModal: React.FC<EditPostModalProps> = ({
       window.removeEventListener("keydown", onKeyDown);
     };
   }, [post, onClose]);
+
+  const currentFingerprint = post
+    ? buildFingerprint({
+        caption,
+        hashtagsText,
+        style,
+        context,
+        timeOfDay,
+        capturedAtIso,
+        locationLabel,
+        coordinates,
+        likesCount,
+        mediaKeys: mediaItems.map((m) => m.id),
+      })
+    : "";
+
+  const executeSave = async (silent: boolean): Promise<boolean> => {
+    if (!post) return false;
+    const trimmed = caption.trim();
+    if (!trimmed) return false;
+
+    if (inFlightSaveRef.current) {
+      await inFlightSaveRef.current;
+    }
+
+    const parsedTags = Array.from(
+      new Set(
+        hashtagsText
+          .split(/[\s,]+/)
+          .map((t) => t.trim())
+          .filter(Boolean)
+          .map((t) => (t.startsWith("#") ? t : `#${t}`))
+      )
+    ).slice(0, 10);
+
+    const targetFingerprint = currentFingerprint;
+
+    const run = (async () => {
+      if (silent) {
+        setAutoSaveState("saving");
+      } else {
+        setIsSaving(true);
+      }
+      setErrorMsg("");
+
+      try {
+        let imageUrl: string | undefined;
+        let imageUrls: string[] | undefined;
+        let storagePath: string | undefined;
+        let storagePaths: string[] | undefined;
+        let nextVisuals: VisualAnalysis | undefined;
+
+        if (mediaDirty && mediaItems.length > 0) {
+          if (firebaseUid) {
+            const mediaResult = await resolveMomentMediaForSave(
+              mediaItems.map((m) => ({ src: m.src, storagePath: m.storagePath })),
+              `${post.id}_rev`,
+              firebaseUid
+            );
+            imageUrl = mediaResult.imageUrl;
+            imageUrls = mediaResult.imageUrls;
+            storagePath = mediaResult.storagePath;
+            storagePaths = mediaResult.storagePaths;
+          } else {
+            imageUrl = mediaItems[0].src;
+            imageUrls = mediaItems.map((m) => m.src);
+            storagePath = undefined;
+            storagePaths = undefined;
+          }
+
+          const hasNewLocalImage = mediaItems.some((m) =>
+            m.src.startsWith("data:")
+          );
+          if (hasNewLocalImage) {
+            const computed = await analyzeMultipleImageVisuals(
+              mediaItems.map((m) => m.src)
+            );
+            nextVisuals = {
+              ...computed,
+              visualNote: post.visualAnalysis.visualNote,
+            };
+          }
+        }
+
+        await onSave(
+          post.id,
+          {
+            imageUrl,
+            imageUrls,
+            storagePath,
+            storagePaths,
+            caption: trimmed,
+            hashtags: parsedTags,
+            style,
+            context,
+            timeOfDay: timeOfDay === "auto" ? undefined : timeOfDay,
+            capturedAt: capturedAtIso || undefined,
+            locationLabel: locationLabel.trim() || undefined,
+            coordinates: coordinates ?? null,
+            likes: Math.max(0, Math.floor(likesCount)),
+            visualAnalysis: nextVisuals,
+          },
+          { silent }
+        );
+
+        lastSavedFingerprintRef.current = targetFingerprint;
+        if (mediaDirty) {
+          setMediaDirty(false);
+        }
+        setAutoSaveState("saved");
+        return true;
+      } catch (err: unknown) {
+        setAutoSaveState("error");
+        setErrorMsg(
+          err instanceof Error ? err.message : "Không thể lưu thay đổi bài viết."
+        );
+        return false;
+      } finally {
+        if (!silent) {
+          setIsSaving(false);
+        }
+        inFlightSaveRef.current = null;
+      }
+    })();
+
+    inFlightSaveRef.current = run;
+    return run;
+  };
+
+  // Debounced auto-save (>= 1.5s) while editing, skipping no-op writes
+  useEffect(() => {
+    if (!post || isProcessingImg || isSaving) return;
+    if (!caption.trim()) return;
+    if (!lastSavedFingerprintRef.current) return;
+    if (currentFingerprint === lastSavedFingerprintRef.current && !mediaDirty) {
+      return;
+    }
+
+    setAutoSaveState((prev) => (prev === "saving" ? prev : "pending"));
+    if (autoSaveTimerRef.current) {
+      window.clearTimeout(autoSaveTimerRef.current);
+    }
+    autoSaveTimerRef.current = window.setTimeout(() => {
+      autoSaveTimerRef.current = null;
+      void executeSave(true);
+    }, 1500);
+
+    return () => {
+      if (autoSaveTimerRef.current) {
+        window.clearTimeout(autoSaveTimerRef.current);
+        autoSaveTimerRef.current = null;
+      }
+    };
+  }, [currentFingerprint, mediaDirty, isProcessingImg, isSaving, post?.id]);
 
   if (!post) return null;
 
@@ -186,83 +416,29 @@ export const EditPostModal: React.FC<EditPostModalProps> = ({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const trimmed = caption.trim();
-    if (!trimmed) return;
+    if (!caption.trim()) return;
 
-    const parsedTags = Array.from(
-      new Set(
-        hashtagsText
-          .split(/[\s,]+/)
-          .map((t) => t.trim())
-          .filter(Boolean)
-          .map((t) => (t.startsWith("#") ? t : `#${t}`))
-      )
-    ).slice(0, 10);
+    if (autoSaveTimerRef.current) {
+      window.clearTimeout(autoSaveTimerRef.current);
+      autoSaveTimerRef.current = null;
+    }
 
-    setIsSaving(true);
-    setErrorMsg("");
-    try {
-      let imageUrl: string | undefined;
-      let imageUrls: string[] | undefined;
-      let storagePath: string | undefined;
-      let storagePaths: string[] | undefined;
-      let nextVisuals: VisualAnalysis | undefined;
+    if (inFlightSaveRef.current) {
+      await inFlightSaveRef.current;
+    }
 
-      if (mediaDirty && mediaItems.length > 0) {
-        if (firebaseUid) {
-          const mediaResult = await resolveMomentMediaForSave(
-            mediaItems.map((m) => ({ src: m.src, storagePath: m.storagePath })),
-            `${post.id}_rev`,
-            firebaseUid
-          );
-          imageUrl = mediaResult.imageUrl;
-          imageUrls = mediaResult.imageUrls;
-          storagePath = mediaResult.storagePath;
-          storagePaths = mediaResult.storagePaths;
-        } else {
-          imageUrl = mediaItems[0].src;
-          imageUrls = mediaItems.map((m) => m.src);
-          storagePath = undefined;
-          storagePaths = undefined;
-        }
-
-        const hasNewLocalImage = mediaItems.some((m) =>
-          m.src.startsWith("data:")
-        );
-        if (hasNewLocalImage) {
-          const computed = await analyzeMultipleImageVisuals(
-            mediaItems.map((m) => m.src)
-          );
-          nextVisuals = {
-            ...computed,
-            visualNote: post.visualAnalysis.visualNote,
-          };
-        }
-      }
-
-      await onSave(post.id, {
-        imageUrl,
-        imageUrls,
-        storagePath,
-        storagePaths,
-        caption: trimmed,
-        hashtags: parsedTags,
-        style,
-        context,
-        timeOfDay: timeOfDay === "auto" ? undefined : timeOfDay,
-        capturedAt: capturedAtIso || undefined,
-        locationLabel: locationLabel.trim() || undefined,
-        coordinates: coordinates ?? null,
-        likes: Math.max(0, Math.floor(likesCount)),
-        visualAnalysis: nextVisuals,
-      });
+    if (
+      currentFingerprint === lastSavedFingerprintRef.current &&
+      !mediaDirty &&
+      autoSaveState === "saved"
+    ) {
       onClose();
-    } catch (err: unknown) {
-      setErrorMsg(
-        err instanceof Error ? err.message : "Không thể lưu thay đổi bài viết."
-      );
-    } finally {
-      setIsSaving(false);
+      return;
+    }
+
+    const ok = await executeSave(false);
+    if (ok) {
+      onClose();
     }
   };
 
@@ -303,6 +479,37 @@ export const EditPostModal: React.FC<EditPostModalProps> = ({
           onSubmit={handleSubmit}
           className="p-5 sm:p-6 space-y-5 overflow-y-auto pb-safe"
         >
+          {/* Sync Scope & Auto-save Banner */}
+          <div
+            className={`px-3.5 py-2.5 border flex flex-wrap items-center justify-between gap-2 text-[12px] ${
+              isFirebaseAdmin
+                ? "border-[#8A6B49]/40 bg-[#FAF9F6] text-[#1C1B19]"
+                : "border-[#8B2E2E]/35 bg-[#FAF9F6] text-[#8B2E2E]"
+            }`}
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              {isFirebaseAdmin ? (
+                <Cloud className="w-4 h-4 text-[#8A6B49] shrink-0" />
+              ) : (
+                <CloudOff className="w-4 h-4 text-[#8B2E2E] shrink-0" />
+              )}
+              <span className="leading-snug">
+                {isFirebaseAdmin
+                  ? "Đang đồng bộ Cloud: mọi chỉnh sửa tự động lưu lên Firebase cho mọi thiết bị."
+                  : "Chế độ chỉ lưu trên máy này: thiết bị khác chưa thấy thay đổi."}
+              </span>
+            </div>
+
+            {!isFirebaseAdmin && onOpenAuth && (
+              <button
+                type="button"
+                onClick={onOpenAuth}
+                className="px-2.5 py-1 border border-[#8B2E2E]/40 bg-white hover:bg-[#8B2E2E] hover:text-white text-[10px] font-medium tracking-[0.12em] uppercase transition-colors cursor-pointer shrink-0"
+              >
+                Bật đồng bộ Cloud
+              </button>
+            )}
+          </div>
           {/* Multi-photo gallery editor */}
           <input
             ref={fileRef}
@@ -517,26 +724,50 @@ export const EditPostModal: React.FC<EditPostModalProps> = ({
             </div>
           )}
 
-          <div className="pt-4 border-t border-[#E2DDD5] flex items-center justify-end gap-3">
-            <button
-              type="button"
-              onClick={onClose}
-              className="min-h-[44px] px-5 border border-[#E2DDD5] text-[#1C1B19] hover:border-[#1C1B19] text-[11px] font-medium tracking-[0.16em] uppercase transition-colors cursor-pointer"
-            >
-              Hủy
-            </button>
-            <button
-              type="submit"
-              disabled={isSaving || isProcessingImg || !caption.trim()}
-              className="min-h-[44px] px-6 bg-[#1C1B19] hover:bg-[#8A6B49] disabled:opacity-50 text-white text-[11px] font-medium tracking-[0.16em] uppercase inline-flex items-center gap-2 transition-colors cursor-pointer"
-            >
-              {isSaving ? (
-                <Loader2 className="w-4 h-4 animate-spin" />
-              ) : (
-                <Save className="w-4 h-4" />
+          <div className="pt-4 border-t border-[#E2DDD5] flex flex-wrap items-center justify-between gap-3">
+            <div className="text-[11px] text-[#8C8275] inline-flex items-center gap-1.5 min-h-[24px]">
+              {autoSaveState === "saving" && (
+                <>
+                  <Loader2 className="w-3.5 h-3.5 animate-spin text-[#8A6B49]" />
+                  <span>Đang tự động lưu...</span>
+                </>
               )}
-              <span>Lưu thay đổi</span>
-            </button>
+              {autoSaveState === "pending" && (
+                <span>Chờ tự động lưu thay đổi...</span>
+              )}
+              {autoSaveState === "saved" && (
+                <>
+                  <Check className="w-3.5 h-3.5 text-[#8A6B49]" />
+                  <span className="text-[#8A6B49]">
+                    {isFirebaseAdmin
+                      ? "Đã tự động lưu lên Firebase"
+                      : "Đã tự động lưu trên máy này"}
+                  </span>
+                </>
+              )}
+            </div>
+
+            <div className="flex items-center gap-3 ml-auto">
+              <button
+                type="button"
+                onClick={onClose}
+                className="min-h-[44px] px-5 border border-[#E2DDD5] text-[#1C1B19] hover:border-[#1C1B19] text-[11px] font-medium tracking-[0.16em] uppercase transition-colors cursor-pointer"
+              >
+                Đóng
+              </button>
+              <button
+                type="submit"
+                disabled={isSaving || isProcessingImg || !caption.trim()}
+                className="min-h-[44px] px-6 bg-[#1C1B19] hover:bg-[#8A6B49] disabled:opacity-50 text-white text-[11px] font-medium tracking-[0.16em] uppercase inline-flex items-center gap-2 transition-colors cursor-pointer"
+              >
+                {isSaving ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <Save className="w-4 h-4" />
+                )}
+                <span>Lưu &amp; Đóng</span>
+              </button>
+            </div>
           </div>
         </form>
       </div>

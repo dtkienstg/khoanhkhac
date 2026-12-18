@@ -25,6 +25,11 @@
     background-color: #F5F3EF;
     color: #1C1B19;
     overflow-x: hidden;
+    overscroll-behavior-y: contain;
+  }
+
+  button, a {
+    touch-action: manipulation;
   }
 
   h1, h2, h3, .font-editorial {

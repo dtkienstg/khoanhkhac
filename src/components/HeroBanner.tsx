@@ -70,7 +70,7 @@ export const HeroBanner: React.FC<HeroBannerProps> = ({
   return (
     <section className="w-full border-b border-[#E2DDD5]">
       <div
-        className={`relative h-[420px] sm:h-[550px] lg:h-[620px] w-full overflow-hidden bg-[#1C1B19] ${
+        className={`relative h-[360px] sm:h-[520px] lg:h-[600px] w-full overflow-hidden bg-[#1C1B19] ${
           isAdmin && isEditMode ? "ring-2 ring-inset ring-[#8A6B49]" : ""
         }`}
       >

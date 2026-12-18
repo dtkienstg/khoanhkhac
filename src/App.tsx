@@ -65,6 +65,7 @@ import { AuthModal } from "./components/AuthModal";
 import { LightboxModal } from "./components/LightboxModal";
 import { ConfirmDeleteModal } from "./components/ConfirmDeleteModal";
 import { StatsView } from "./components/StatsView";
+import { OfflineIndicator } from "./components/OfflineIndicator";
 
 const MOOD_FILTERS: ("Tất cả" | CaptionStyle)[] = [
   "Tất cả",
@@ -1469,6 +1470,8 @@ export default function App() {
           <ArrowUp className="w-4 h-4 relative z-10" />
         </button>
       )}
+
+      <OfflineIndicator />
 
       {/* Toast Notification */}
       {toastMessage && (

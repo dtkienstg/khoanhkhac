@@ -11,8 +11,10 @@ import {
   KeyRound,
   Cloud,
   CloudOff,
+  Compass,
 } from "lucide-react";
 import { SiteContent, SiteEditorTab, TabKey } from "../types";
+import { PWAInstallButton } from "./PWAInstallButton";
 
 interface HeaderProps {
   activeTab: TabKey;
@@ -67,6 +69,23 @@ export const Header: React.FC<HeaderProps> = ({
       count: savedCount,
     },
     { key: "stats", label: "Thống kê", icon: <BarChart3 className="w-4 h-4" /> },
+  ];
+
+  const mobileNavItems: {
+    key: TabKey;
+    label: string;
+    icon: React.ReactNode;
+    count?: number;
+  }[] = [
+    { key: "feed", label: "Bảng tin", icon: <BookOpen className="w-[18px] h-[18px]" /> },
+    { key: "menus", label: "Chuyên mục", icon: <Compass className="w-[18px] h-[18px]" /> },
+    {
+      key: "gallery",
+      label: "Đã lưu",
+      icon: <Bookmark className="w-[18px] h-[18px]" />,
+      count: savedCount,
+    },
+    { key: "stats", label: "Thống kê", icon: <BarChart3 className="w-[18px] h-[18px]" /> },
   ];
 
   return (
@@ -154,7 +173,7 @@ export const Header: React.FC<HeaderProps> = ({
           isScrolled ? "bg-white/95 shadow-sm" : "bg-white/90"
         }`}
       >
-        <div className="max-w-7xl mx-auto px-4 sm:px-8 h-14 md:h-[72px] flex items-center justify-between gap-4 sm:gap-8">
+        <div className="max-w-7xl mx-auto px-4 sm:px-8 h-12 md:h-[72px] flex items-center justify-between gap-3 sm:gap-8">
           {/* Zone 1: Minimalist Diamond Logo + Wordmark */}
           <div className="flex items-center gap-2 shrink-0">
             <button
@@ -237,14 +256,15 @@ export const Header: React.FC<HeaderProps> = ({
             })}
           </nav>
 
-          {/* Zone 3: Admin Action Controls */}
+          {/* Zone 3: PWA Install + Admin Action Controls */}
           <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+            <PWAInstallButton />
             {isAdmin ? (
               <>
                 <button
                   type="button"
                   onClick={onOpenUpload}
-                  className="min-h-[44px] px-3.5 sm:px-5 bg-[#1C1B19] hover:bg-[#8A6B49] text-white text-[11px] font-medium tracking-[0.16em] uppercase inline-flex items-center gap-1.5 transition-colors duration-200 whitespace-nowrap shrink-0 cursor-pointer"
+                  className="min-h-[40px] md:min-h-[44px] px-3 sm:px-5 bg-[#1C1B19] hover:bg-[#8A6B49] text-white text-[10px] sm:text-[11px] font-medium tracking-[0.14em] sm:tracking-[0.16em] uppercase inline-flex items-center gap-1.5 transition-colors duration-200 whitespace-nowrap shrink-0 cursor-pointer active:scale-95"
                 >
                   <Plus className="w-4 h-4" />
                   <span>Đăng ảnh</span>
@@ -253,7 +273,7 @@ export const Header: React.FC<HeaderProps> = ({
                   type="button"
                   onClick={onLogout}
                   aria-label="Đăng xuất tài khoản Admin"
-                  className="min-h-[44px] px-3 sm:px-4 border border-[#E2DDD5] hover:border-[#1C1B19] text-[#1C1B19] text-[11px] font-medium tracking-[0.14em] uppercase inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                  className="min-h-[40px] md:min-h-[44px] px-2.5 sm:px-4 border border-[#E2DDD5] hover:border-[#1C1B19] text-[#1C1B19] text-[11px] font-medium tracking-[0.14em] uppercase inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer active:scale-95"
                 >
                   <LogOut className="w-3.5 h-3.5" />
                   <span className="hidden sm:inline">Đăng xuất</span>
@@ -263,7 +283,7 @@ export const Header: React.FC<HeaderProps> = ({
               <button
                 type="button"
                 onClick={onOpenAuth}
-                className="min-h-[44px] px-4 sm:px-5 bg-[#1C1B19] hover:bg-[#8A6B49] text-white text-[11px] font-medium tracking-[0.16em] uppercase inline-flex items-center gap-2 transition-colors duration-200 whitespace-nowrap shrink-0 cursor-pointer"
+                className="min-h-[40px] md:min-h-[44px] px-3.5 sm:px-5 bg-[#1C1B19] hover:bg-[#8A6B49] text-white text-[10px] sm:text-[11px] font-medium tracking-[0.14em] sm:tracking-[0.16em] uppercase inline-flex items-center gap-1.5 transition-colors duration-200 whitespace-nowrap shrink-0 cursor-pointer active:scale-95"
               >
                 <LogIn className="w-3.5 h-3.5" />
                 <span>Đăng nhập</span>
@@ -281,25 +301,31 @@ export const Header: React.FC<HeaderProps> = ({
         </div>
       </header>
 
-      {/* Mobile Bottom Navigation Bar */}
+      {/* Mobile Bottom App Tab Bar (Natural Thumb Zone, 4 Destinations) */}
       <nav
-        aria-label="Điều hướng di động"
+        aria-label="Điều hướng ứng dụng di động"
         className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-[#E2DDD5] pb-safe"
       >
-        <div className="grid grid-cols-3 h-14">
-          {navItems.map((item) => {
+        <div className="grid grid-cols-4 h-14">
+          {mobileNavItems.map((item) => {
             const isActive = activeTab === item.key;
             return (
               <button
                 key={item.key}
                 type="button"
                 onClick={() => onSelectTab(item.key)}
-                className={`min-h-[44px] flex flex-col items-center justify-center gap-1 transition-colors cursor-pointer px-1 ${
+                className={`relative min-h-[44px] flex flex-col items-center justify-center gap-0.5 transition-all cursor-pointer px-1 active:scale-95 ${
                   isActive ? "text-[#8A6B49]" : "text-[#8C8275]"
                 }`}
               >
+                {isActive && (
+                  <span
+                    className="absolute top-0 left-1/2 -translate-x-1/2 w-8 h-[2px] bg-[#8A6B49]"
+                    aria-hidden="true"
+                  />
+                )}
                 {item.icon}
-                <span className="text-[10px] font-medium tracking-[0.08em] uppercase whitespace-nowrap truncate max-w-full">
+                <span className="text-[10px] font-medium tracking-[0.06em] uppercase whitespace-nowrap truncate max-w-full">
                   {item.label}
                   {typeof item.count === "number" ? ` (${item.count})` : ""}
                 </span>

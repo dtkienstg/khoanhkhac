@@ -287,7 +287,7 @@ export const PostCard: React.FC<PostCardProps> = ({
       {/* Photo Column (full height in featured split layout) */}
       <div className={featured ? "lg:col-span-7 flex flex-col" : "w-full"}>
         {!featured && (
-          <div className="px-5 sm:px-7 py-4 border-b border-[#E2DDD5] flex flex-wrap items-center justify-between gap-2 text-[11px] tracking-[0.12em] uppercase text-[#8C8275]">
+          <div className="px-4 sm:px-7 py-3 sm:py-4 border-b border-[#E2DDD5] flex flex-wrap items-center justify-between gap-2 text-[11px] tracking-[0.12em] uppercase text-[#8C8275]">
             <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
               <span className="text-[#1C1B19] font-medium">{post.context}</span>
               <span aria-hidden="true">·</span>
@@ -344,7 +344,7 @@ export const PostCard: React.FC<PostCardProps> = ({
         }
       >
         {featured && (
-          <div className="px-5 sm:px-7 py-4 border-b border-[#E2DDD5] flex flex-wrap items-center justify-between gap-2 text-[11px] tracking-[0.12em] uppercase text-[#8C8275]">
+          <div className="px-4 sm:px-7 py-3 sm:py-4 border-b border-[#E2DDD5] flex flex-wrap items-center justify-between gap-2 text-[11px] tracking-[0.12em] uppercase text-[#8C8275]">
             <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
               <span className="text-[#8A6B49] font-medium">Tiêu điểm</span>
               <span aria-hidden="true">·</span>
@@ -384,25 +384,25 @@ export const PostCard: React.FC<PostCardProps> = ({
         )}
 
         {/* Caption */}
-        <div className="px-5 sm:px-7 py-6 flex-1 flex flex-col justify-center">
+        <div className="px-4 sm:px-7 py-4 sm:py-6 flex-1 flex flex-col justify-center">
           <p
             className={`font-serif leading-[1.42] text-[#1C1B19] font-normal ${
-              featured ? "text-[25px] sm:text-[30px]" : "text-[23px] sm:text-[26px]"
+              featured ? "text-[23px] sm:text-[30px]" : "text-[21px] sm:text-[26px]"
             }`}
           >
             “{post.caption}”
           </p>
         </div>
 
-        {/* Action Bar (>= 44px touch targets) */}
-        <div className="px-3 sm:px-5 py-2 border-t border-[#E2DDD5] bg-[#FAF9F6] flex flex-wrap items-center justify-between gap-1">
-          <div className="flex items-center gap-1 sm:gap-2">
+        {/* Action Bar (>= 44px touch targets, crisp single-row on 375px mobile) */}
+        <div className="px-2 sm:px-5 py-1.5 sm:py-2 border-t border-[#E2DDD5] bg-[#FAF9F6] flex items-center justify-between gap-1">
+          <div className="flex items-center gap-0.5 sm:gap-2">
             <button
               type="button"
               onClick={handleLikeClick}
               aria-pressed={post.isLiked}
               aria-label={post.isLiked ? "Bỏ thích" : "Thích bài đăng"}
-              className={`relative min-h-[44px] px-3 inline-flex items-center gap-2 text-[12px] transition-colors cursor-pointer ${
+              className={`relative min-h-[44px] min-w-[44px] px-2.5 sm:px-3 inline-flex items-center justify-center gap-1.5 sm:gap-2 text-[12px] transition-colors cursor-pointer active:scale-95 ${
                 post.isLiked
                   ? "text-[#8A6B49] font-medium"
                   : "text-[#8C8275] hover:text-[#1C1B19]"
@@ -429,7 +429,7 @@ export const PostCard: React.FC<PostCardProps> = ({
               onClick={handleToggleComments}
               aria-expanded={showComments}
               aria-label="Xem ghi chú"
-              className={`min-h-[44px] px-3 inline-flex items-center gap-2 text-[12px] transition-colors cursor-pointer ${
+              className={`min-h-[44px] min-w-[44px] px-2.5 sm:px-3 inline-flex items-center justify-center gap-1.5 sm:gap-2 text-[12px] transition-colors cursor-pointer active:scale-95 ${
                 showComments
                   ? "text-[#1C1B19] font-medium"
                   : "text-[#8C8275] hover:text-[#1C1B19]"
@@ -444,7 +444,7 @@ export const PostCard: React.FC<PostCardProps> = ({
               onClick={handleSaveClick}
               aria-pressed={post.isSaved}
               aria-label={post.isSaved ? "Bỏ lưu yêu thích" : "Lưu yêu thích"}
-              className={`min-h-[44px] px-3 inline-flex items-center gap-1.5 text-[11px] tracking-[0.12em] uppercase transition-colors cursor-pointer ${
+              className={`min-h-[44px] min-w-[44px] px-2.5 sm:px-3 inline-flex items-center justify-center gap-1.5 text-[11px] tracking-[0.12em] uppercase transition-colors cursor-pointer active:scale-95 ${
                 post.isSaved
                   ? "text-[#8A6B49] font-medium"
                   : "text-[#8C8275] hover:text-[#1C1B19]"
@@ -461,13 +461,13 @@ export const PostCard: React.FC<PostCardProps> = ({
             </button>
           </div>
 
-          <div className="flex items-center gap-1">
+          <div className="flex items-center gap-0.5 sm:gap-1">
             <button
               type="button"
               onClick={handleToggleSpeech}
               disabled={isLoadingSpeech}
               aria-label={isPlayingSpeech ? "Dừng nghe đọc AI" : "Nghe đọc lời bình bằng giọng AI"}
-              className={`min-h-[44px] px-2.5 inline-flex items-center gap-1.5 text-[11px] tracking-[0.12em] uppercase transition-colors cursor-pointer ${
+              className={`min-h-[44px] min-w-[44px] px-2 sm:px-2.5 inline-flex items-center justify-center gap-1.5 text-[11px] tracking-[0.12em] uppercase transition-colors cursor-pointer active:scale-95 ${
                 isPlayingSpeech
                   ? "text-[#8A6B49] font-medium"
                   : "text-[#8C8275] hover:text-[#1C1B19]"
@@ -490,7 +490,7 @@ export const PostCard: React.FC<PostCardProps> = ({
               onClick={handleToggleAiInsight}
               aria-expanded={showAiInsight}
               aria-label="Mở Góc nhìn AI"
-              className={`min-h-[44px] px-2.5 inline-flex items-center gap-1.5 text-[11px] tracking-[0.12em] uppercase transition-colors cursor-pointer ${
+              className={`min-h-[44px] min-w-[44px] px-2 sm:px-2.5 inline-flex items-center justify-center gap-1.5 text-[11px] tracking-[0.12em] uppercase transition-colors cursor-pointer active:scale-95 ${
                 showAiInsight
                   ? "text-[#8A6B49] font-medium"
                   : "text-[#8C8275] hover:text-[#8A6B49]"
@@ -504,7 +504,7 @@ export const PostCard: React.FC<PostCardProps> = ({
               type="button"
               onClick={handleCopy}
               aria-label="Sao chép caption và hashtag"
-              className="min-h-[44px] px-2.5 inline-flex items-center gap-1.5 text-[11px] tracking-[0.12em] uppercase text-[#8C8275] hover:text-[#1C1B19] transition-colors cursor-pointer"
+              className="min-h-[44px] min-w-[44px] px-2 sm:px-2.5 inline-flex items-center justify-center gap-1.5 text-[11px] tracking-[0.12em] uppercase text-[#8C8275] hover:text-[#1C1B19] transition-colors cursor-pointer active:scale-95"
             >
               {copied ? (
                 <Check className="w-4 h-4 text-[#8A6B49]" />
@@ -522,17 +522,17 @@ export const PostCard: React.FC<PostCardProps> = ({
                   type="button"
                   onClick={() => onRequestEdit(post)}
                   aria-label="Chỉnh sửa bài đăng"
-                  className="min-h-[44px] px-2.5 inline-flex items-center gap-1.5 text-[11px] tracking-[0.12em] uppercase text-[#8C8275] hover:text-[#8A6B49] transition-colors cursor-pointer"
+                  className="hidden sm:inline-flex min-h-[44px] px-2.5 items-center gap-1.5 text-[11px] tracking-[0.12em] uppercase text-[#8C8275] hover:text-[#8A6B49] transition-colors cursor-pointer"
                 >
                   <Pencil className="w-4 h-4" />
-                  <span className="hidden sm:inline">Sửa</span>
+                  <span>Sửa</span>
                 </button>
 
                 <button
                   type="button"
                   onClick={() => onRequestDelete(post)}
                   aria-label="Xóa bài đăng"
-                  className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center text-[#8C8275] hover:text-[#8B2E2E] transition-colors cursor-pointer"
+                  className="hidden sm:inline-flex min-h-[44px] min-w-[44px] items-center justify-center text-[#8C8275] hover:text-[#8B2E2E] transition-colors cursor-pointer"
                 >
                   <Trash2 className="w-4 h-4" />
                 </button>
@@ -540,6 +540,28 @@ export const PostCard: React.FC<PostCardProps> = ({
             )}
           </div>
         </div>
+
+        {/* Dedicated 2-column Admin Bar on Mobile for 1-tap Edit & Delete */}
+        {isAdmin && (
+          <div className="sm:hidden grid grid-cols-2 border-t border-[#E2DDD5] bg-white divide-x divide-[#E2DDD5]">
+            <button
+              type="button"
+              onClick={() => onRequestEdit(post)}
+              className="min-h-[44px] px-3 inline-flex items-center justify-center gap-2 text-[11px] font-medium tracking-[0.12em] uppercase text-[#1C1B19] hover:text-[#8A6B49] active:bg-[#FAF9F6] cursor-pointer"
+            >
+              <Pencil className="w-3.5 h-3.5 text-[#8A6B49]" />
+              <span>Sửa bài</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onRequestDelete(post)}
+              className="min-h-[44px] px-3 inline-flex items-center justify-center gap-2 text-[11px] font-medium tracking-[0.12em] uppercase text-[#8B2E2E] active:bg-[#FAF9F6] cursor-pointer"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              <span>Xóa bài</span>
+            </button>
+          </div>
+        )}
 
         {/* Expandable Gemini AI Deep Insight Drawer */}
         {showAiInsight && (
@@ -644,7 +666,7 @@ export const PostCard: React.FC<PostCardProps> = ({
                         type="button"
                         onClick={() => handleRemoveComment(cmt.id)}
                         aria-label="Xóa ghi chú này"
-                        className="min-h-[36px] min-w-[36px] flex items-center justify-center text-[#8C8275] hover:text-[#8B2E2E] cursor-pointer shrink-0"
+                        className="min-h-[44px] min-w-[44px] flex items-center justify-center text-[#8C8275] hover:text-[#8B2E2E] cursor-pointer shrink-0"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>

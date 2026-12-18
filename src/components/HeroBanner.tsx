@@ -70,7 +70,7 @@ export const HeroBanner: React.FC<HeroBannerProps> = ({
   return (
     <section className="w-full border-b border-[#E2DDD5]">
       <div
-        className={`relative h-[360px] sm:h-[520px] lg:h-[600px] w-full overflow-hidden bg-[#1C1B19] ${
+        className={`relative min-h-[340px] h-[44svh] max-h-[420px] sm:h-[520px] sm:max-h-none lg:h-[600px] w-full overflow-hidden bg-[#1C1B19] ${
           isAdmin && isEditMode ? "ring-2 ring-inset ring-[#8A6B49]" : ""
         }`}
       >
@@ -91,7 +91,7 @@ export const HeroBanner: React.FC<HeroBannerProps> = ({
 
         {/* Measured architectural gradient scrim for WCAG AA legibility */}
         <div
-          className="absolute inset-0 bg-gradient-to-t from-[#1C1B19]/90 via-[#1C1B19]/42 to-[#1C1B19]/20"
+          className="absolute inset-0 bg-gradient-to-t from-[#1C1B19]/92 via-[#1C1B19]/45 to-[#1C1B19]/20"
           aria-hidden="true"
         />
 
@@ -99,50 +99,51 @@ export const HeroBanner: React.FC<HeroBannerProps> = ({
           <button
             type="button"
             onClick={() => onOpenSiteEditor("hero")}
-            className="absolute top-4 right-4 sm:top-6 sm:right-8 z-20 min-h-[44px] px-4 bg-white/95 hover:bg-[#8A6B49] text-[#1C1B19] hover:text-white border border-[#8A6B49] text-[11px] font-medium tracking-[0.16em] uppercase inline-flex items-center gap-2 transition-colors cursor-pointer"
+            className="absolute top-3 right-3 sm:top-6 sm:right-8 z-20 min-h-[40px] sm:min-h-[44px] px-3 sm:px-4 bg-white/95 hover:bg-[#8A6B49] text-[#1C1B19] hover:text-white border border-[#8A6B49] text-[10px] sm:text-[11px] font-medium tracking-[0.14em] uppercase inline-flex items-center gap-1.5 transition-colors cursor-pointer"
           >
             <Pencil className="w-3.5 h-3.5" />
-            <span>Sửa ảnh bìa &amp; nội dung Hero</span>
+            <span className="hidden sm:inline">Sửa ảnh bìa &amp; nội dung Hero</span>
+            <span className="sm:hidden">Sửa Hero</span>
           </button>
         )}
 
         <div className="absolute inset-0 flex items-end">
           <div
-            className="max-w-7xl mx-auto w-full px-4 sm:px-8 pb-10 sm:pb-14 lg:pb-16 flex items-end justify-between gap-8 will-change-transform"
+            className="max-w-7xl mx-auto w-full px-4 sm:px-8 pb-6 sm:pb-14 lg:pb-16 flex items-end justify-between gap-8 will-change-transform"
             style={{
               transform: `translate3d(0, ${textShiftY}px, 0)`,
               opacity: textOpacity,
             }}
           >
-            <div className="max-w-2xl">
+            <div className="max-w-2xl w-full">
               <p
                 style={{ ["--hero-delay" as string]: "60ms" }}
-                className="lumina-hero-stagger text-[11px] font-medium tracking-[0.22em] uppercase text-[#E2DDD5] mb-3"
+                className="lumina-hero-stagger text-[10px] sm:text-[11px] font-medium tracking-[0.2em] sm:tracking-[0.22em] uppercase text-[#E2DDD5] mb-2 sm:mb-3"
               >
                 {siteContent.heroKicker}
               </p>
               <h1
                 style={{ ["--hero-delay" as string]: "160ms" }}
-                className="lumina-hero-stagger font-serif text-[36px] sm:text-[52px] lg:text-[62px] font-normal leading-[1.06] text-white tracking-tight mb-4"
+                className="lumina-hero-stagger font-serif text-[30px] sm:text-[52px] lg:text-[62px] font-normal leading-[1.08] text-white tracking-tight mb-2.5 sm:mb-4"
               >
                 {siteContent.heroTitle}
               </h1>
               <p
                 style={{ ["--hero-delay" as string]: "260ms" }}
-                className="lumina-hero-stagger text-[15px] sm:text-[16px] leading-[1.65] text-[#F5F3EF]/90 max-w-xl mb-7"
+                className="lumina-hero-stagger text-[13px] sm:text-[16px] leading-[1.55] sm:leading-[1.65] text-[#F5F3EF]/90 max-w-xl mb-5 sm:mb-7 line-clamp-3 sm:line-clamp-none"
               >
                 {siteContent.heroDescription}
               </p>
 
               <div
                 style={{ ["--hero-delay" as string]: "360ms" }}
-                className="lumina-hero-stagger flex flex-wrap items-center gap-3 sm:gap-4"
+                className="lumina-hero-stagger flex flex-wrap sm:flex-nowrap items-center gap-2.5 sm:gap-4"
               >
                 {isAdmin ? (
                   <button
                     type="button"
                     onClick={onOpenUpload}
-                    className="min-h-[48px] px-7 bg-[#8A6B49] hover:bg-[#73583B] text-white text-[11px] font-medium tracking-[0.18em] uppercase inline-flex items-center gap-2.5 transition-all duration-200 hover:-translate-y-0.5 cursor-pointer whitespace-nowrap"
+                    className="min-h-[44px] sm:min-h-[48px] px-4 sm:px-7 bg-[#8A6B49] hover:bg-[#73583B] text-white text-[10px] sm:text-[11px] font-medium tracking-[0.14em] sm:tracking-[0.18em] uppercase inline-flex items-center gap-2 transition-all duration-200 hover:-translate-y-0.5 active:scale-95 cursor-pointer whitespace-nowrap"
                   >
                     <Plus className="w-4 h-4" />
                     <span>Ghi lại khoảnh khắc</span>
@@ -151,9 +152,9 @@ export const HeroBanner: React.FC<HeroBannerProps> = ({
                   <button
                     type="button"
                     onClick={onOpenAuth}
-                    className="min-h-[48px] px-7 bg-[#8A6B49] hover:bg-[#73583B] text-white text-[11px] font-medium tracking-[0.18em] uppercase inline-flex items-center gap-2.5 transition-all duration-200 hover:-translate-y-0.5 cursor-pointer whitespace-nowrap"
+                    className="min-h-[44px] sm:min-h-[48px] px-4 sm:px-7 bg-[#8A6B49] hover:bg-[#73583B] text-white text-[10px] sm:text-[11px] font-medium tracking-[0.14em] sm:tracking-[0.18em] uppercase inline-flex items-center gap-2 transition-all duration-200 hover:-translate-y-0.5 active:scale-95 cursor-pointer whitespace-nowrap"
                   >
-                    <Lock className="w-4 h-4" />
+                    <Lock className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                     <span>Đăng nhập Admin</span>
                   </button>
                 )}
@@ -161,10 +162,10 @@ export const HeroBanner: React.FC<HeroBannerProps> = ({
                 <button
                   type="button"
                   onClick={onScrollToFeed}
-                  className="min-h-[48px] px-6 border border-white/55 hover:border-white bg-white/10 hover:bg-white/20 backdrop-blur-sm text-white text-[11px] font-medium tracking-[0.18em] uppercase inline-flex items-center gap-2 transition-all duration-200 hover:-translate-y-0.5 cursor-pointer whitespace-nowrap"
+                  className="min-h-[44px] sm:min-h-[48px] px-4 sm:px-6 border border-white/55 hover:border-white bg-white/10 hover:bg-white/20 backdrop-blur-sm text-white text-[10px] sm:text-[11px] font-medium tracking-[0.14em] sm:tracking-[0.18em] uppercase inline-flex items-center gap-1.5 sm:gap-2 transition-all duration-200 hover:-translate-y-0.5 active:scale-95 cursor-pointer whitespace-nowrap"
                 >
                   <span>{siteContent.heroSecondaryCta}</span>
-                  <ArrowDownRight className="w-4 h-4" />
+                  <ArrowDownRight className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                 </button>
               </div>
             </div>

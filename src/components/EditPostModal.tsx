@@ -452,15 +452,16 @@ export const EditPostModal: React.FC<EditPostModalProps> = ({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="lumina-modal-panel w-full max-w-2xl max-h-[92dvh] bg-white border border-[#E2DDD5] flex flex-col overflow-hidden">
-        <div className="px-5 sm:px-6 py-4 border-b border-[#E2DDD5] bg-[#FAF9F6] flex items-center justify-between gap-4">
+      <div className="lumina-modal-panel w-full max-w-2xl max-h-[92dvh] bg-white border border-[#E2DDD5] rounded-t-2xl sm:rounded-none flex flex-col overflow-hidden">
+        <div className="sm:hidden w-10 h-1 bg-[#E2DDD5] rounded-full mx-auto mt-2.5 shrink-0" />
+        <div className="px-4 sm:px-6 py-3.5 sm:py-4 border-b border-[#E2DDD5] bg-[#FAF9F6] flex items-center justify-between gap-4 shrink-0">
           <div>
             <p className="text-[10px] tracking-[0.18em] uppercase text-[#8C8275]">
               Biên tập viên · Lumina
             </p>
             <h2
               id="edit-post-title"
-              className="font-serif text-[26px] text-[#1C1B19] leading-tight font-normal"
+              className="font-serif text-[24px] sm:text-[26px] text-[#1C1B19] leading-tight font-normal"
             >
               Chỉnh sửa khoảnh khắc
             </h2>
@@ -476,8 +477,9 @@ export const EditPostModal: React.FC<EditPostModalProps> = ({
         </div>
 
         <form
+          id="edit-moment-form"
           onSubmit={handleSubmit}
-          className="p-5 sm:p-6 space-y-5 overflow-y-auto pb-safe"
+          className="flex-1 p-4 sm:p-6 space-y-5 overflow-y-auto"
         >
           {/* Sync Scope & Auto-save Banner */}
           <div
@@ -575,9 +577,9 @@ export const EditPostModal: React.FC<EditPostModalProps> = ({
                       type="button"
                       onClick={() => handleRemoveMedia(idx)}
                       aria-label={`Xóa ảnh ${idx + 1}`}
-                      className="absolute top-1 right-1 w-6 h-6 bg-[#1C1B19]/80 hover:bg-[#8B2E2E] text-white flex items-center justify-center cursor-pointer"
+                      className="absolute top-0 right-0 w-7 h-7 bg-[#1C1B19]/80 hover:bg-[#8B2E2E] text-white flex items-center justify-center cursor-pointer"
                     >
-                      <Trash2 className="w-3 h-3" />
+                      <Trash2 className="w-3.5 h-3.5" />
                     </button>
                   )}
                 </div>
@@ -723,53 +725,55 @@ export const EditPostModal: React.FC<EditPostModalProps> = ({
               <span>{errorMsg}</span>
             </div>
           )}
-
-          <div className="pt-4 border-t border-[#E2DDD5] flex flex-wrap items-center justify-between gap-3">
-            <div className="text-[11px] text-[#8C8275] inline-flex items-center gap-1.5 min-h-[24px]">
-              {autoSaveState === "saving" && (
-                <>
-                  <Loader2 className="w-3.5 h-3.5 animate-spin text-[#8A6B49]" />
-                  <span>Đang tự động lưu...</span>
-                </>
-              )}
-              {autoSaveState === "pending" && (
-                <span>Chờ tự động lưu thay đổi...</span>
-              )}
-              {autoSaveState === "saved" && (
-                <>
-                  <Check className="w-3.5 h-3.5 text-[#8A6B49]" />
-                  <span className="text-[#8A6B49]">
-                    {isFirebaseAdmin
-                      ? "Đã tự động lưu lên Firebase"
-                      : "Đã tự động lưu trên máy này"}
-                  </span>
-                </>
-              )}
-            </div>
-
-            <div className="flex items-center gap-3 ml-auto">
-              <button
-                type="button"
-                onClick={onClose}
-                className="min-h-[44px] px-5 border border-[#E2DDD5] text-[#1C1B19] hover:border-[#1C1B19] text-[11px] font-medium tracking-[0.16em] uppercase transition-colors cursor-pointer"
-              >
-                Đóng
-              </button>
-              <button
-                type="submit"
-                disabled={isSaving || isProcessingImg || !caption.trim()}
-                className="min-h-[44px] px-6 bg-[#1C1B19] hover:bg-[#8A6B49] disabled:opacity-50 text-white text-[11px] font-medium tracking-[0.16em] uppercase inline-flex items-center gap-2 transition-colors cursor-pointer"
-              >
-                {isSaving ? (
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                ) : (
-                  <Save className="w-4 h-4" />
-                )}
-                <span>Lưu &amp; Đóng</span>
-              </button>
-            </div>
-          </div>
         </form>
+
+        {/* Pinned Thumb-Zone Auto-save Status + Save & Close Bar */}
+        <div className="shrink-0 px-4 sm:px-6 py-3 sm:py-4 border-t border-[#E2DDD5] bg-[#FAF9F6] pb-safe flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3">
+          <div className="text-[11px] text-[#8C8275] inline-flex items-center gap-1.5 min-h-[20px]">
+            {autoSaveState === "saving" && (
+              <>
+                <Loader2 className="w-3.5 h-3.5 animate-spin text-[#8A6B49]" />
+                <span>Đang tự động lưu...</span>
+              </>
+            )}
+            {autoSaveState === "pending" && (
+              <span>Chờ tự động lưu thay đổi...</span>
+            )}
+            {autoSaveState === "saved" && (
+              <>
+                <Check className="w-3.5 h-3.5 text-[#8A6B49]" />
+                <span className="text-[#8A6B49]">
+                  {isFirebaseAdmin
+                    ? "Đã tự động lưu lên Firebase"
+                    : "Đã tự động lưu trên máy này"}
+                </span>
+              </>
+            )}
+          </div>
+
+          <div className="flex items-center gap-2.5 sm:gap-3 sm:ml-auto w-full sm:w-auto">
+            <button
+              type="button"
+              onClick={onClose}
+              className="min-h-[44px] px-5 border border-[#E2DDD5] bg-white text-[#1C1B19] hover:border-[#1C1B19] text-[11px] font-medium tracking-[0.16em] uppercase transition-colors cursor-pointer"
+            >
+              Đóng
+            </button>
+            <button
+              type="submit"
+              form="edit-moment-form"
+              disabled={isSaving || isProcessingImg || !caption.trim()}
+              className="flex-1 sm:flex-none min-h-[44px] px-6 bg-[#1C1B19] hover:bg-[#8A6B49] disabled:opacity-50 text-white text-[11px] font-medium tracking-[0.16em] uppercase inline-flex items-center justify-center gap-2 transition-colors cursor-pointer active:scale-95"
+            >
+              {isSaving ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <Save className="w-4 h-4" />
+              )}
+              <span>Lưu &amp; Đóng</span>
+            </button>
+          </div>
+        </div>
       </div>
     </div>
   );

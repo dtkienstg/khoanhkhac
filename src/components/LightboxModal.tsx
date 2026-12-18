@@ -193,7 +193,7 @@ export const LightboxModal: React.FC<LightboxModalProps> = ({
   };
 
   const handleTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
-    if (isZoomed || !canNavigate || e.touches.length !== 1) return;
+    if (isZoomed || e.touches.length !== 1) return;
     touchStartRef.current = {
       x: e.touches[0].clientX,
       y: e.touches[0].clientY,
@@ -207,7 +207,13 @@ export const LightboxModal: React.FC<LightboxModalProps> = ({
     const dx = end ? end.clientX - touchStartRef.current.x : 0;
     const dy = end ? end.clientY - touchStartRef.current.y : 0;
     touchStartRef.current = null;
-    if (Math.abs(dx) > 42 && Math.abs(dx) > Math.abs(dy)) {
+    if (dy > 85 && Math.abs(dy) > Math.abs(dx) * 1.35) {
+      swipeTriggeredRef.current = true;
+      setIsSlideshow(false);
+      onClose();
+      return;
+    }
+    if (canNavigate && Math.abs(dx) > 42 && Math.abs(dx) > Math.abs(dy)) {
       swipeTriggeredRef.current = true;
       setIsSlideshow(false);
       if (dx < 0) handleStepNext();
@@ -360,7 +366,7 @@ export const LightboxModal: React.FC<LightboxModalProps> = ({
         <div
           key={`${post.id}-${safePhotoIndex}`}
           onClick={handleImageClick}
-          className={`lumina-lightbox-enter relative max-w-5xl max-h-[64vh] sm:max-h-[70vh] overflow-hidden border border-white/15 bg-black/40 select-none ${
+          className={`lumina-lightbox-enter relative max-w-5xl max-h-[58dvh] sm:max-h-[70dvh] overflow-hidden border border-white/15 bg-black/40 select-none ${
             isZoomed ? "cursor-zoom-out" : "cursor-zoom-in"
           }`}
           title="Chạm trực tiếp vào ảnh để phóng to hoặc thu nhỏ tại điểm chạm"
@@ -369,7 +375,7 @@ export const LightboxModal: React.FC<LightboxModalProps> = ({
             src={activeImageUrl}
             alt={post.caption}
             referrerPolicy="no-referrer"
-            className="max-h-[64vh] sm:max-h-[70vh] w-auto object-contain transition-transform duration-300 ease-out"
+            className="max-h-[58dvh] sm:max-h-[70dvh] w-auto object-contain transition-transform duration-300 ease-out"
             style={{
               transform: isZoomed ? "scale(2.15)" : "scale(1)",
               transformOrigin: `${zoomOrigin.x}% ${zoomOrigin.y}%`,
@@ -423,18 +429,49 @@ export const LightboxModal: React.FC<LightboxModalProps> = ({
           </div>
         )}
 
-        <p className="font-serif italic text-[18px] sm:text-[24px] text-white/95 leading-snug line-clamp-3">
+        <p className="font-serif italic text-[17px] sm:text-[24px] text-white/95 leading-snug line-clamp-2 sm:line-clamp-3">
           “{post.caption}”
         </p>
 
-        <div className="flex flex-wrap items-center justify-center gap-3 sm:gap-4 text-[11px] text-[#C9C2B8]">
+        {canNavigate && (
+          <div className="sm:hidden flex items-center justify-center gap-3 pt-1">
+            <button
+              type="button"
+              onClick={() => {
+                setIsSlideshow(false);
+                handleStepPrev();
+              }}
+              aria-label="Ảnh trước"
+              className="min-h-[44px] flex-1 max-w-[140px] border border-white/25 active:border-white bg-white/10 text-white text-[11px] tracking-[0.14em] uppercase inline-flex items-center justify-center gap-1.5 cursor-pointer"
+            >
+              <ChevronLeft className="w-4 h-4" />
+              <span>Trước</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setIsSlideshow(false);
+                handleStepNext();
+              }}
+              aria-label="Ảnh tiếp theo"
+              className="min-h-[44px] flex-1 max-w-[140px] border border-white/25 active:border-white bg-white/10 text-white text-[11px] tracking-[0.14em] uppercase inline-flex items-center justify-center gap-1.5 cursor-pointer"
+            >
+              <span>Tiếp</span>
+              <ChevronRight className="w-4 h-4" />
+            </button>
+          </div>
+        )}
+
+        <div className="flex flex-wrap items-center justify-center gap-2.5 sm:gap-4 text-[11px] text-[#C9C2B8]">
           {post.locationLabel && (
             <>
               <span className="inline-flex items-center gap-1 text-white/90">
                 <MapPin className="w-3 h-3 text-[#C89B6E]" />
                 {post.locationLabel}
               </span>
-              <span aria-hidden="true">·</span>
+              <span aria-hidden="true" className="hidden sm:inline">
+                ·
+              </span>
             </>
           )}
           {post.coordinates && (
@@ -442,11 +479,16 @@ export const LightboxModal: React.FC<LightboxModalProps> = ({
               <span className="tabular-nums text-[#C89B6E]">
                 {formatCoordinates(post.coordinates)}
               </span>
-              <span aria-hidden="true">·</span>
+              <span aria-hidden="true" className="hidden sm:inline">
+                ·
+              </span>
             </>
           )}
-          <span>
+          <span className="hidden sm:inline">
             Chạm vào ảnh để phóng to · Vuốt hoặc bấm ← → để chuyển ảnh
+          </span>
+          <span className="sm:hidden">
+            Chạm ảnh để phóng to · Vuốt xuống để đóng
           </span>
         </div>
       </div>

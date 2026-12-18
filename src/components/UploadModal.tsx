@@ -546,16 +546,17 @@ export const UploadModal: React.FC<UploadModalProps> = ({
         if (e.target === e.currentTarget) handleClose();
       }}
     >
-      <div className="lumina-modal-panel w-full max-w-4xl max-h-[92dvh] sm:max-h-[94vh] bg-white border border-[#E2DDD5] flex flex-col overflow-hidden">
+      <div className="lumina-modal-panel w-full max-w-4xl max-h-[92dvh] sm:max-h-[94vh] bg-white border border-[#E2DDD5] rounded-t-2xl sm:rounded-none flex flex-col overflow-hidden">
+        <div className="sm:hidden w-10 h-1 bg-[#E2DDD5] rounded-full mx-auto mt-2.5 shrink-0" />
         {/* Modal Header */}
-        <div className="px-4 sm:px-7 py-3.5 sm:py-4 border-b border-[#E2DDD5] flex items-center justify-between gap-4 shrink-0 bg-[#FAF9F6]">
+        <div className="px-4 sm:px-7 py-3 sm:py-4 border-b border-[#E2DDD5] flex items-center justify-between gap-4 shrink-0 bg-[#FAF9F6]">
           <div>
             <p className="text-[10px] tracking-[0.18em] uppercase text-[#8C8275]">
               Phòng tối Lumina · Đa ảnh &amp; Gemini Vision
             </p>
             <h2
               id="upload-modal-title"
-              className="font-serif text-[24px] sm:text-[30px] font-normal text-[#1C1B19] leading-tight"
+              className="font-serif text-[23px] sm:text-[30px] font-normal text-[#1C1B19] leading-tight"
             >
               Ghi lại khoảnh khắc mới
             </h2>
@@ -572,8 +573,9 @@ export const UploadModal: React.FC<UploadModalProps> = ({
 
         {/* Scrollable Content */}
         <form
+          id="upload-moment-form"
           onSubmit={handlePublishSubmit}
-          className="flex-1 overflow-y-auto p-4 sm:p-7 space-y-6 pb-safe"
+          className="flex-1 overflow-y-auto p-4 sm:p-7 space-y-5 sm:space-y-6"
         >
           {/* Hidden inputs for multi-select gallery & mobile camera */}
           <input
@@ -626,11 +628,11 @@ export const UploadModal: React.FC<UploadModalProps> = ({
                     chuỗi khung hình để gợi ý caption tiếng Việt liên kết mượt mà.
                   </p>
 
-                  <div className="flex flex-wrap items-center justify-center gap-3">
+                  <div className="grid grid-cols-1 sm:flex sm:flex-wrap items-center justify-center gap-2.5 sm:gap-3 max-w-sm sm:max-w-none mx-auto">
                     <button
                       type="button"
                       onClick={() => fileInputRef.current?.click()}
-                      className="min-h-[44px] px-6 bg-[#1C1B19] hover:bg-[#8A6B49] text-white text-[11px] font-medium tracking-[0.16em] uppercase inline-flex items-center gap-2 transition-colors cursor-pointer"
+                      className="min-h-[48px] sm:min-h-[44px] px-6 bg-[#1C1B19] hover:bg-[#8A6B49] text-white text-[11px] font-medium tracking-[0.16em] uppercase inline-flex items-center justify-center gap-2 transition-colors cursor-pointer active:scale-95"
                     >
                       <Upload className="w-4 h-4" />
                       <span>Chọn nhiều ảnh</span>
@@ -639,10 +641,10 @@ export const UploadModal: React.FC<UploadModalProps> = ({
                     <button
                       type="button"
                       onClick={() => cameraInputRef.current?.click()}
-                      className="min-h-[44px] px-6 border border-[#E2DDD5] bg-white hover:border-[#1C1B19] text-[#1C1B19] text-[11px] font-medium tracking-[0.16em] uppercase inline-flex items-center gap-2 transition-colors cursor-pointer"
+                      className="min-h-[48px] sm:min-h-[44px] px-6 border border-[#E2DDD5] bg-white hover:border-[#1C1B19] text-[#1C1B19] text-[11px] font-medium tracking-[0.16em] uppercase inline-flex items-center justify-center gap-2 transition-colors cursor-pointer active:scale-95"
                     >
                       <Camera className="w-4 h-4" />
-                      <span>Chụp ảnh</span>
+                      <span>Chụp ảnh ngay</span>
                     </button>
                   </div>
                 </>
@@ -706,9 +708,9 @@ export const UploadModal: React.FC<UploadModalProps> = ({
                             type="button"
                             onClick={() => handleRemovePhoto(idx)}
                             aria-label={`Xóa ảnh ${idx + 1}`}
-                            className="absolute top-0.5 right-0.5 w-5 h-5 bg-[#1C1B19]/80 hover:bg-[#8B2E2E] text-white flex items-center justify-center cursor-pointer"
+                            className="absolute top-0 right-0 w-7 h-7 bg-[#1C1B19]/80 hover:bg-[#8B2E2E] text-white flex items-center justify-center cursor-pointer"
                           >
-                            <Trash2 className="w-2.5 h-2.5" />
+                            <Trash2 className="w-3 h-3" />
                           </button>
                         </div>
                       );
@@ -1018,32 +1020,33 @@ export const UploadModal: React.FC<UploadModalProps> = ({
               <span>{errorMessage}</span>
             </div>
           )}
-
-          {/* Footer Submit Bar */}
-          <div className="pt-4 border-t border-[#E2DDD5] flex flex-wrap items-center justify-end gap-3">
-            <button
-              type="button"
-              onClick={handleClose}
-              className="min-h-[44px] px-6 border border-[#E2DDD5] text-[#1C1B19] hover:border-[#1C1B19] text-[11px] font-medium tracking-[0.16em] uppercase transition-colors cursor-pointer"
-            >
-              Hủy
-            </button>
-            <button
-              type="submit"
-              disabled={photos.length === 0 || isCompressing || isPublishing}
-              className="min-h-[44px] px-7 bg-[#1C1B19] hover:bg-[#8A6B49] disabled:opacity-40 text-white text-[11px] font-medium tracking-[0.16em] uppercase inline-flex items-center gap-2 transition-colors cursor-pointer"
-            >
-              {isPublishing && <Loader2 className="w-4 h-4 animate-spin" />}
-              <span>
-                {isPublishing
-                  ? "Đang tải lên Firebase..."
-                  : photos.length > 1
-                    ? `Đăng ${photos.length} ảnh`
-                    : "Đăng khoảnh khắc"}
-              </span>
-            </button>
-          </div>
         </form>
+
+        {/* Pinned Thumb-Zone Footer Submit Bar */}
+        <div className="shrink-0 px-4 sm:px-7 py-3 sm:py-4 border-t border-[#E2DDD5] bg-[#FAF9F6] pb-safe flex items-center justify-end gap-2.5 sm:gap-3">
+          <button
+            type="button"
+            onClick={handleClose}
+            className="min-h-[44px] px-5 sm:px-6 border border-[#E2DDD5] bg-white text-[#1C1B19] hover:border-[#1C1B19] text-[11px] font-medium tracking-[0.16em] uppercase transition-colors cursor-pointer"
+          >
+            Hủy
+          </button>
+          <button
+            type="submit"
+            form="upload-moment-form"
+            disabled={photos.length === 0 || isCompressing || isPublishing}
+            className="flex-1 sm:flex-none min-h-[44px] px-6 sm:px-7 bg-[#1C1B19] hover:bg-[#8A6B49] disabled:opacity-40 text-white text-[11px] font-medium tracking-[0.16em] uppercase inline-flex items-center justify-center gap-2 transition-colors cursor-pointer active:scale-95"
+          >
+            {isPublishing && <Loader2 className="w-4 h-4 animate-spin" />}
+            <span>
+              {isPublishing
+                ? "Đang tải lên..."
+                : photos.length > 1
+                  ? `Đăng ${photos.length} ảnh`
+                  : "Đăng khoảnh khắc"}
+            </span>
+          </button>
+        </div>
       </div>
     </div>
   );

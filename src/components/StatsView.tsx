@@ -162,20 +162,22 @@ export const StatsView: React.FC<StatsViewProps> = ({
       </div>
 
       {/* 4 KPI Cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-6">
         {kpiCards.map((kpi) => (
           <div
             key={kpi.label}
-            className="bg-white border border-[#E2DDD5] hover:border-[#8A6B49] p-5 sm:p-7 flex flex-col justify-between gap-4 transition-all duration-300 hover:-translate-y-0.5"
+            className="bg-white border border-[#E2DDD5] hover:border-[#8A6B49] p-4 sm:p-7 flex flex-col justify-between gap-3 sm:gap-4 transition-all duration-300 hover:-translate-y-0.5"
           >
-            <span className="text-[10px] tracking-[0.16em] uppercase text-[#8C8275]">
+            <span className="text-[10px] tracking-[0.14em] sm:tracking-[0.16em] uppercase text-[#8C8275]">
               {kpi.label}
             </span>
-            <div className="flex items-baseline gap-2.5">
-              <span className="font-serif text-[42px] sm:text-[50px] leading-none text-[#1C1B19] tabular-nums">
+            <div className="flex flex-wrap items-baseline gap-1.5 sm:gap-2.5">
+              <span className="font-serif text-[34px] sm:text-[50px] leading-none text-[#1C1B19] tabular-nums">
                 {kpi.value}
               </span>
-              <span className="text-[12px] text-[#8C8275]">{kpi.unit}</span>
+              <span className="text-[11px] sm:text-[12px] text-[#8C8275]">
+                {kpi.unit}
+              </span>
             </div>
           </div>
         ))}

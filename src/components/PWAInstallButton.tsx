@@ -33,14 +33,14 @@ export const PWAInstallButton: React.FC = () => {
         type="button"
         onClick={handleClick}
         aria-label="Cài ứng dụng Lumina lên điện thoại"
-        className="min-h-[40px] md:min-h-[44px] px-2.5 sm:px-3.5 border border-[#E2DDD5] bg-white hover:border-[#8A6B49] text-[#1C1B19] text-[10px] sm:text-[11px] font-medium tracking-[0.12em] uppercase inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer active:scale-95"
+        className="min-h-[40px] md:min-h-[44px] px-2.5 sm:px-3.5 border border-[#E2DDD5] bg-white hover:border-[#8A6B49] text-[#1C1B19] text-[10px] sm:text-[11px] font-medium tracking-[0.1em] sm:tracking-[0.12em] uppercase inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer active:scale-95"
       >
         {isInstallable ? (
           <Download className="w-3.5 h-3.5 text-[#8A6B49]" />
         ) : (
           <Smartphone className="w-3.5 h-3.5 text-[#8A6B49]" />
         )}
-        <span>Cài App</span>
+        <span className="hidden min-[360px]:inline">Cài App</span>
       </button>
 
       {showGuide && (
@@ -53,8 +53,8 @@ export const PWAInstallButton: React.FC = () => {
             if (e.target === e.currentTarget) setShowGuide(false);
           }}
         >
-          <div className="lumina-modal-panel w-full max-w-md bg-white border border-[#E2DDD5] overflow-hidden pb-safe">
-            <div className="sm:hidden w-10 h-1 bg-[#E2DDD5] mx-auto mt-2.5" />
+          <div className="lumina-modal-panel w-full max-w-md bg-white border border-[#E2DDD5] rounded-t-2xl sm:rounded-none overflow-hidden pb-safe">
+            <div className="sm:hidden w-10 h-1 bg-[#E2DDD5] rounded-full mx-auto mt-2.5" />
             <div className="px-6 py-4 border-b border-[#E2DDD5] bg-[#FAF9F6] flex items-start justify-between gap-4">
               <div>
                 <p className="text-[10px] tracking-[0.18em] uppercase text-[#8C8275] mb-1">

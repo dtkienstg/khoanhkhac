@@ -202,14 +202,14 @@ export const AiJournalStudio: React.FC<AiJournalStudioProps> = ({ posts }) => {
           </div>
 
           {/* Starter Prompts */}
-          <div className="flex flex-wrap gap-1.5">
+          <div className="flex flex-nowrap sm:flex-wrap gap-1.5 overflow-x-auto no-scrollbar pb-1 sm:pb-0">
             {STARTER_PROMPTS.map((sp) => (
               <button
                 key={sp}
                 type="button"
                 onClick={() => handleAsk(sp)}
                 disabled={isAsking || posts.length === 0}
-                className="min-h-[36px] px-3 border border-[#E2DDD5] bg-white hover:border-[#8A6B49] disabled:opacity-45 text-[11px] text-[#1C1B19] transition-colors cursor-pointer text-left"
+                className="min-h-[40px] sm:min-h-[36px] px-3 border border-[#E2DDD5] bg-white hover:border-[#8A6B49] disabled:opacity-45 text-[11px] text-[#1C1B19] transition-colors cursor-pointer text-left whitespace-nowrap shrink-0 sm:whitespace-normal sm:shrink"
               >
                 {sp}
               </button>

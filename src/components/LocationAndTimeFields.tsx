@@ -158,7 +158,7 @@ export const LocationAndTimeFields: React.FC<LocationAndTimeFieldsProps> = ({
             aria-label="Chọn ngày giờ tùy chỉnh"
             value={toLocalDateTimeInputValue(capturedAtIso)}
             onChange={(e) => handleDateTimeInput(e.target.value)}
-            className="min-h-[38px] px-2.5 border border-[#E2DDD5] bg-white text-[14px] sm:text-[12px] text-[#1C1B19] tabular-nums focus:outline-none focus:border-[#8A6B49]"
+            className="min-h-[42px] sm:min-h-[38px] px-2.5 border border-[#E2DDD5] bg-white text-[16px] sm:text-[12px] text-[#1C1B19] tabular-nums focus:outline-none focus:border-[#8A6B49]"
           />
         </div>
 

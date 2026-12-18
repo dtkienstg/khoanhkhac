@@ -219,7 +219,7 @@ export const InteractivePhoto: React.FC<InteractivePhotoProps> = ({
             <button
               type="button"
               onClick={handleRetryImage}
-              className="mt-1 min-h-[36px] px-3.5 border border-[#C9C2B8] bg-white hover:border-[#8A6B49] text-[#1C1B19] text-[10px] tracking-[0.14em] uppercase inline-flex items-center gap-1.5 cursor-pointer"
+              className="mt-1 min-h-[44px] px-4 border border-[#C9C2B8] bg-white hover:border-[#8A6B49] text-[#1C1B19] text-[10px] tracking-[0.14em] uppercase inline-flex items-center gap-1.5 cursor-pointer"
             >
               <RotateCw className="w-3 h-3" />
               <span>Thử tải lại</span>
@@ -288,7 +288,7 @@ export const InteractivePhoto: React.FC<InteractivePhotoProps> = ({
 
           {/* Architectural segmented frame bars */}
           <div
-            className="absolute bottom-3 left-1/2 -translate-x-1/2 z-[5] flex items-center gap-1.5 bg-[#1C1B19]/55 backdrop-blur-xs px-2 py-1.5"
+            className="absolute bottom-2.5 left-1/2 -translate-x-1/2 z-[5] flex items-center gap-1.5 bg-[#1C1B19]/55 backdrop-blur-xs px-2.5 py-2"
             onClick={(e) => e.stopPropagation()}
           >
             {photoList.map((_, idx) => (
@@ -300,12 +300,16 @@ export const InteractivePhoto: React.FC<InteractivePhotoProps> = ({
                   setActiveIndex(idx);
                 }}
                 aria-label={`Chuyển đến ảnh ${idx + 1}`}
-                className={`h-[3px] transition-all cursor-pointer ${
-                  idx === safeIndex
-                    ? "w-6 bg-[#C89B6E]"
-                    : "w-3 bg-white/45 hover:bg-white/80"
-                }`}
-              />
+                className="py-1.5 px-0.5 cursor-pointer flex items-center"
+              >
+                <span
+                  className={`block h-[3px] transition-all ${
+                    idx === safeIndex
+                      ? "w-6 bg-[#C89B6E]"
+                      : "w-3 bg-white/45 hover:bg-white/80"
+                  }`}
+                />
+              </button>
             ))}
           </div>
         </>

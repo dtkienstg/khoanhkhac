@@ -172,16 +172,17 @@ export const SiteEditorModal: React.FC<SiteEditorModalProps> = ({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="lumina-modal-panel w-full max-w-3xl max-h-[92dvh] sm:max-h-[94vh] bg-white border border-[#E2DDD5] flex flex-col overflow-hidden">
+      <div className="lumina-modal-panel w-full max-w-3xl max-h-[92dvh] sm:max-h-[94vh] bg-white border border-[#E2DDD5] rounded-t-2xl sm:rounded-none flex flex-col overflow-hidden">
+        <div className="sm:hidden w-10 h-1 bg-[#E2DDD5] rounded-full mx-auto mt-2.5 shrink-0" />
         {/* Header */}
-        <div className="px-5 sm:px-7 py-4 border-b border-[#E2DDD5] bg-[#FAF9F6] flex items-center justify-between gap-4">
+        <div className="px-4 sm:px-7 py-3.5 sm:py-4 border-b border-[#E2DDD5] bg-[#FAF9F6] flex items-center justify-between gap-4 shrink-0">
           <div>
             <p className="text-[10px] tracking-[0.18em] uppercase text-[#8C8275]">
               Biên tập toàn trang · Firestore Sync
             </p>
             <h2
               id="site-editor-title"
-              className="font-serif text-[26px] sm:text-[30px] text-[#1C1B19] leading-tight font-normal"
+              className="font-serif text-[24px] sm:text-[30px] text-[#1C1B19] leading-tight font-normal"
             >
               Chỉnh sửa nội dung trang web
             </h2>
@@ -197,7 +198,7 @@ export const SiteEditorModal: React.FC<SiteEditorModalProps> = ({
         </div>
 
         {/* Navigation Tabs */}
-        <div className="px-5 sm:px-7 border-b border-[#E2DDD5] bg-white flex items-center gap-4 overflow-x-auto no-scrollbar">
+        <div className="px-4 sm:px-7 border-b border-[#E2DDD5] bg-white flex items-center gap-4 overflow-x-auto no-scrollbar shrink-0">
           {TABS.map((t) => {
             const active = activeTab === t.key;
             return (
@@ -205,7 +206,7 @@ export const SiteEditorModal: React.FC<SiteEditorModalProps> = ({
                 key={t.key}
                 type="button"
                 onClick={() => setActiveTab(t.key)}
-                className={`min-h-[44px] px-1 text-[11px] font-medium tracking-[0.15em] uppercase whitespace-nowrap border-b-2 transition-colors cursor-pointer ${
+                className={`min-h-[44px] px-1 text-[11px] font-medium tracking-[0.15em] uppercase whitespace-nowrap shrink-0 border-b-2 transition-colors cursor-pointer ${
                   active
                     ? "border-[#8A6B49] text-[#1C1B19]"
                     : "border-transparent text-[#8C8275] hover:text-[#1C1B19]"
@@ -218,8 +219,9 @@ export const SiteEditorModal: React.FC<SiteEditorModalProps> = ({
         </div>
 
         <form
+          id="site-editor-form"
           onSubmit={handleSubmit}
-          className="flex-1 overflow-y-auto p-5 sm:p-7 space-y-5 pb-safe"
+          className="flex-1 overflow-y-auto p-4 sm:p-7 space-y-5"
         >
 
           {activeTab === "brand" && (
@@ -345,7 +347,7 @@ export const SiteEditorModal: React.FC<SiteEditorModalProps> = ({
                   onChange={(e) =>
                     setDraft((p) => ({ ...p, heroDescription: e.target.value }))
                   }
-                  className="w-full p-3.5 border border-[#E2DDD5] bg-[#FAF9F6] text-[14px] leading-relaxed text-[#1C1B19] focus:outline-none focus:border-[#8A6B49]"
+                  className="w-full p-3.5 border border-[#E2DDD5] bg-[#FAF9F6] text-[16px] sm:text-[14px] leading-relaxed text-[#1C1B19] focus:outline-none focus:border-[#8A6B49]"
                 />
               </div>
 
@@ -562,44 +564,46 @@ export const SiteEditorModal: React.FC<SiteEditorModalProps> = ({
               <span>{errorMsg}</span>
             </div>
           )}
+        </form>
 
-          {/* Footer Controls */}
-          <div className="pt-4 border-t border-[#E2DDD5] flex flex-wrap items-center justify-between gap-3">
+        {/* Pinned Thumb-Zone Footer Controls */}
+        <div className="shrink-0 px-4 sm:px-7 py-3 sm:py-4 border-t border-[#E2DDD5] bg-[#FAF9F6] pb-safe flex flex-wrap items-center justify-between gap-2.5 sm:gap-3">
+          <button
+            type="button"
+            onClick={() => {
+              setDraft(DEFAULT_SITE_CONTENT);
+              setPendingHeroDataUrl(null);
+            }}
+            className="min-h-[44px] px-3 sm:px-4 border border-[#E2DDD5] bg-white text-[#8C8275] hover:text-[#1C1B19] hover:border-[#1C1B19] text-[10px] sm:text-[11px] font-medium tracking-[0.12em] sm:tracking-[0.14em] uppercase inline-flex items-center gap-1.5 sm:gap-2 transition-colors cursor-pointer"
+          >
+            <RotateCcw className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">Khôi phục mặc định</span>
+            <span className="sm:hidden">Mặc định</span>
+          </button>
+
+          <div className="flex items-center gap-2 sm:gap-3 flex-1 sm:flex-none justify-end">
             <button
               type="button"
-              onClick={() => {
-                setDraft(DEFAULT_SITE_CONTENT);
-                setPendingHeroDataUrl(null);
-              }}
-              className="min-h-[44px] px-4 border border-[#E2DDD5] text-[#8C8275] hover:text-[#1C1B19] hover:border-[#1C1B19] text-[11px] font-medium tracking-[0.14em] uppercase inline-flex items-center gap-2 transition-colors cursor-pointer"
+              onClick={onClose}
+              className="min-h-[44px] px-4 sm:px-5 border border-[#E2DDD5] bg-white text-[#1C1B19] hover:border-[#1C1B19] text-[11px] font-medium tracking-[0.16em] uppercase transition-colors cursor-pointer"
             >
-              <RotateCcw className="w-3.5 h-3.5" />
-              <span>Khôi phục mặc định</span>
+              Hủy
             </button>
-
-            <div className="flex items-center gap-3">
-              <button
-                type="button"
-                onClick={onClose}
-                className="min-h-[44px] px-5 border border-[#E2DDD5] text-[#1C1B19] hover:border-[#1C1B19] text-[11px] font-medium tracking-[0.16em] uppercase transition-colors cursor-pointer"
-              >
-                Hủy
-              </button>
-              <button
-                type="submit"
-                disabled={isSaving || isCompressingHero}
-                className="min-h-[44px] px-6 bg-[#1C1B19] hover:bg-[#8A6B49] disabled:opacity-50 text-white text-[11px] font-medium tracking-[0.16em] uppercase inline-flex items-center gap-2 transition-colors cursor-pointer"
-              >
-                {isSaving ? (
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                ) : (
-                  <Save className="w-4 h-4" />
-                )}
-                <span>Lưu lên trang web</span>
-              </button>
-            </div>
+            <button
+              type="submit"
+              form="site-editor-form"
+              disabled={isSaving || isCompressingHero}
+              className="flex-1 sm:flex-none min-h-[44px] px-5 sm:px-6 bg-[#1C1B19] hover:bg-[#8A6B49] disabled:opacity-50 text-white text-[11px] font-medium tracking-[0.14em] sm:tracking-[0.16em] uppercase inline-flex items-center justify-center gap-2 transition-colors cursor-pointer active:scale-95"
+            >
+              {isSaving ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <Save className="w-4 h-4" />
+              )}
+              <span>Lưu trang web</span>
+            </button>
           </div>
-        </form>
+        </div>
       </div>
     </div>
   );

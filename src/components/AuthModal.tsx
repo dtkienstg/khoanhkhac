@@ -581,9 +581,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         if (e.target === e.currentTarget) onCloseRef.current();
       }}
     >
-      <div className="lumina-modal-panel w-full max-w-md bg-white border border-[#E2DDD5] overflow-hidden max-h-[92dvh] flex flex-col">
+      <div className="lumina-modal-panel w-full max-w-md bg-white border border-[#E2DDD5] rounded-t-2xl sm:rounded-none overflow-hidden max-h-[92dvh] flex flex-col">
+        <div className="sm:hidden w-10 h-1 bg-[#E2DDD5] rounded-full mx-auto mt-2.5 shrink-0" />
         {/* Header */}
-        <div className="px-6 py-5 border-b border-[#E2DDD5] bg-[#FAF9F6] flex items-start justify-between gap-4 shrink-0">
+        <div className="px-5 sm:px-6 py-4 sm:py-5 border-b border-[#E2DDD5] bg-[#FAF9F6] flex items-start justify-between gap-4 shrink-0">
           <div>
             <p className="text-[10px] tracking-[0.18em] uppercase text-[#8C8275] mb-1">
               Quản trị viên · Không lưu mật khẩu

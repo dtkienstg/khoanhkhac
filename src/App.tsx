@@ -125,6 +125,7 @@ export default function App() {
   const [adminToken, setAdminToken] = useState<string | null>(null);
   const [adminUsername, setAdminUsername] = useState<string | null>(null);
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
+  const [firebaseEmailVerified, setFirebaseEmailVerified] = useState(false);
   const [authReady, setAuthReady] = useState(false);
 
   // Global site content & edit mode
@@ -187,7 +188,7 @@ export default function App() {
   const [toastMessage, setToastMessage] = useState<string>("");
 
   const isFirebaseAdmin =
-    Boolean(firebaseUser?.emailVerified) &&
+    firebaseEmailVerified &&
     firebaseUser?.email === ADMIN_EMAIL;
   const isAdmin = Boolean(adminToken) || isFirebaseAdmin;
 
@@ -252,6 +253,7 @@ export default function App() {
 
     const unsubscribe = onAuthStateChanged(auth, (user) => {
       setFirebaseUser(user);
+      setFirebaseEmailVerified(Boolean(user?.emailVerified));
       setAuthReady(true);
     });
     return unsubscribe;
@@ -700,6 +702,7 @@ export default function App() {
   const handleLogout = async () => {
     setAdminToken(null);
     setAdminUsername(null);
+    setFirebaseEmailVerified(false);
     setIsEditMode(false);
     setIsSiteEditorOpen(false);
     setIsUploadOpen(false);
@@ -1484,6 +1487,7 @@ export default function App() {
         adminToken={adminToken}
         adminUsername={adminUsername}
         firebaseUser={firebaseUser}
+        isFirebaseAdmin={isFirebaseAdmin}
         onClose={() => setIsAuthOpen(false)}
         onAdminAuthenticated={(token, uname, firebaseSynced) => {
           setAdminToken(token);
@@ -1494,6 +1498,15 @@ export default function App() {
               ? `Đã đăng nhập Admin (${uname}) · Đồng bộ đa thiết bị qua Firebase.`
               : `Đã đăng nhập Admin (${uname}) · Lưu trên máy này (chưa bật đồng bộ Cloud).`
           );
+        }}
+        onFirebaseUserReloaded={() => {
+          const verified = Boolean(auth.currentUser?.emailVerified);
+          setFirebaseUser(auth.currentUser);
+          setFirebaseEmailVerified(verified);
+          if (verified && auth.currentUser?.email === ADMIN_EMAIL) {
+            setIsEditMode(true);
+            showToast("Đã xác minh Firebase thành công · Đồng bộ đa thiết bị đã bật.");
+          }
         }}
         onLogout={handleLogout}
       />

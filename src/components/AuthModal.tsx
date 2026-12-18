@@ -8,12 +8,16 @@ import {
   KeyRound,
   ChevronDown,
   ChevronUp,
+  Mail,
+  RefreshCw,
+  CheckCircle2,
 } from "lucide-react";
 import {
   browserSessionPersistence,
   EmailAuthProvider,
   inMemoryPersistence,
   linkWithCredential,
+  sendEmailVerification,
   setPersistence,
   signInWithEmailAndPassword,
   signInWithPopup,
@@ -29,12 +33,14 @@ interface AuthModalProps {
   adminToken: string | null;
   adminUsername: string | null;
   firebaseUser: User | null;
+  isFirebaseAdmin: boolean;
   onClose: () => void;
   onAdminAuthenticated: (
     token: string,
     username: string,
     firebaseSynced?: boolean
   ) => void;
+  onFirebaseUserReloaded: () => void;
   onLogout: () => void;
 }
 
@@ -54,8 +60,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   adminToken,
   adminUsername,
   firebaseUser,
+  isFirebaseAdmin,
   onClose,
   onAdminAuthenticated,
+  onFirebaseUserReloaded,
   onLogout,
 }) => {
   const onCloseRef = useRef(onClose);
@@ -74,17 +82,26 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [linkNotice, setLinkNotice] = useState("");
   const [isLinkingPassword, setIsLinkingPassword] = useState(false);
 
+  const [needsEmailVerification, setNeedsEmailVerification] = useState(false);
+  const [verificationEmailSent, setVerificationEmailSent] = useState(false);
+  const [verificationNotice, setVerificationNotice] = useState("");
+  const [isSendingVerifyEmail, setIsSendingVerifyEmail] = useState(false);
+  const [isCheckingVerification, setIsCheckingVerification] = useState(false);
+
   const [isLoadingStatus, setIsLoadingStatus] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isGoogleLoading, setIsGoogleLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
 
-  const isFirebaseAdmin =
-    Boolean(firebaseUser?.emailVerified) &&
-    firebaseUser?.email === ADMIN_EMAIL;
   const hasPasswordLinked = Boolean(
     firebaseUser?.providerData?.some((p) => p.providerId === "password")
   );
+  const isUnverifiedFirebaseAdmin =
+    Boolean(firebaseUser) &&
+    firebaseUser?.email === ADMIN_EMAIL &&
+    !isFirebaseAdmin;
+  const showVerificationStep =
+    needsEmailVerification || isUnverifiedFirebaseAdmin;
   const isAuthenticated = Boolean(adminToken) || isFirebaseAdmin;
 
   // Reset fields & check backend auth status strictly when modal opens
@@ -98,10 +115,14 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
     setErrorMessage("");
     setLinkNotice("");
+    setVerificationNotice("");
     setPassword("");
     setConfirmPassword("");
     setLinkPassword("");
     setLinkConfirmPassword("");
+    setNeedsEmailVerification(
+      Boolean(firebaseUser && firebaseUser.email === ADMIN_EMAIL && !isFirebaseAdmin)
+    );
     setShowCloudSyncOptions(!isFirebaseAdmin || !hasPasswordLinked);
     setIsLoadingStatus(true);
 
@@ -139,12 +160,46 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     };
   }, [isOpen, adminToken]);
 
+  // Auto-check email verification when user switches back from their mailbox tab
+  useEffect(() => {
+    if (!isOpen || !showVerificationStep || !verificationEmailSent) return;
+
+    const checkOnReturn = async () => {
+      if (document.visibilityState === "hidden") return;
+      const curr = auth.currentUser;
+      if (!curr || curr.email !== ADMIN_EMAIL) return;
+      try {
+        await curr.reload();
+        if (curr.emailVerified) {
+          await curr.getIdToken(true);
+          onFirebaseUserReloaded();
+          setNeedsEmailVerification(false);
+          setVerificationEmailSent(false);
+          onCloseRef.current();
+        }
+      } catch {
+        // Ignore transient reload error
+      }
+    };
+
+    window.addEventListener("focus", checkOnReturn);
+    document.addEventListener("visibilitychange", checkOnReturn);
+    return () => {
+      window.removeEventListener("focus", checkOnReturn);
+      document.removeEventListener("visibilitychange", checkOnReturn);
+    };
+  }, [isOpen, showVerificationStep, verificationEmailSent, onFirebaseUserReloaded]);
+
   if (!isOpen) return null;
 
   const trySilentFirebaseEmailLogin = async (
     loginInput: string,
     pass: string
-  ): Promise<{ ok: boolean; errorMessage?: string }> => {
+  ): Promise<{
+    ok: boolean;
+    needsEmailVerification?: boolean;
+    errorMessage?: string;
+  }> => {
     const trimmed = loginInput.trim();
     const lower = trimmed.toLowerCase();
     const isAdminAlias =
@@ -162,11 +217,20 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     try {
       await setPersistence(auth, inMemoryPersistence);
       const cred = await signInWithEmailAndPassword(auth, ADMIN_EMAIL, pass);
-      if (cred.user.email !== ADMIN_EMAIL || !cred.user.emailVerified) {
+      if (cred.user.email !== ADMIN_EMAIL) {
         await signOut(auth);
         return {
           ok: false,
-          errorMessage: "Tài khoản này chưa được xác minh quyền quản trị trên Firebase.",
+          errorMessage: "Email không khớp tài khoản quản trị Firebase.",
+        };
+      }
+      if (!cred.user.emailVerified) {
+        // Keep cred.user signed in temporarily so user can send verification email & reload cleanly
+        return {
+          ok: false,
+          needsEmailVerification: true,
+          errorMessage:
+            "Mật khẩu đúng, nhưng tài khoản Firebase cần xác minh email 1 lần để mở đồng bộ đa thiết bị.",
         };
       }
       return { ok: true };
@@ -193,6 +257,72 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         ok: false,
         errorMessage: "Tên đăng nhập hoặc mật khẩu chưa chính xác.",
       };
+    }
+  };
+
+  const handleSendVerificationEmail = async () => {
+    const curr = auth.currentUser;
+    if (!curr) {
+      setErrorMessage("Phiên tạm đã hết, vui lòng nhập lại mật khẩu.");
+      setNeedsEmailVerification(false);
+      return;
+    }
+    setErrorMessage("");
+    setVerificationNotice("");
+    setIsSendingVerifyEmail(true);
+    try {
+      await sendEmailVerification(curr);
+      setVerificationEmailSent(true);
+      setVerificationNotice(
+        `Đã gửi thư xác minh tới ${ADMIN_EMAIL}. Hãy mở hộp thư (kiểm tra cả mục Thư rác/Spam), bấm vào liên kết từ Firebase rồi quay lại trang này.`
+      );
+    } catch (err: unknown) {
+      const code = getFirebaseErrorCode(err);
+      if (code === "auth/too-many-requests") {
+        setVerificationEmailSent(true);
+        setVerificationNotice(
+          `Thư xác minh đã được gửi trước đó tới ${ADMIN_EMAIL}. Hãy kiểm tra hộp thư đến hoặc thư rác rồi bấm kiểm tra bên dưới.`
+        );
+      } else {
+        setErrorMessage(
+          err instanceof Error
+            ? err.message
+            : "Không thể gửi email xác minh lúc này."
+        );
+      }
+    } finally {
+      setIsSendingVerifyEmail(false);
+    }
+  };
+
+  const handleCheckVerificationNow = async () => {
+    const curr = auth.currentUser;
+    if (!curr) {
+      setErrorMessage("Vui lòng đăng nhập lại.");
+      setNeedsEmailVerification(false);
+      return;
+    }
+    setErrorMessage("");
+    setIsCheckingVerification(true);
+    try {
+      await curr.reload();
+      if (curr.emailVerified) {
+        await curr.getIdToken(true);
+        onFirebaseUserReloaded();
+        setNeedsEmailVerification(false);
+        setVerificationEmailSent(false);
+        onCloseRef.current();
+      } else {
+        setErrorMessage(
+          `Email ${ADMIN_EMAIL} vẫn chưa được bấm xác nhận. Hãy mở liên kết trong hộp thư rồi thử lại (hoặc bấm xác minh nhanh qua Google bên dưới).`
+        );
+      }
+    } catch (err: unknown) {
+      setErrorMessage(
+        err instanceof Error ? err.message : "Không thể kiểm tra trạng thái xác minh."
+      );
+    } finally {
+      setIsCheckingVerification(false);
     }
   };
 
@@ -281,13 +411,17 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           const fbRes = await trySilentFirebaseEmailLogin(
             trimmedUser,
             password
-          ).catch(() => ({ ok: false }));
+          ).catch(() => ({ ok: false, needsEmailVerification: false }));
           setPassword("");
           onAdminAuthenticated(
             loginData.token,
             loginData.username || expectedUsername,
             fbRes.ok
           );
+          if (fbRes.needsEmailVerification) {
+            setNeedsEmailVerification(true);
+            return;
+          }
           onCloseRef.current();
           return;
         }
@@ -302,6 +436,11 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           onCloseRef.current();
           return;
         }
+        if (fbFallback.needsEmailVerification) {
+          setPassword("");
+          setNeedsEmailVerification(true);
+          return;
+        }
 
         throw new Error(
           loginData.error || "Tên đăng nhập hoặc mật khẩu chưa chính xác."
@@ -310,6 +449,11 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
       // Static host without Express backend: use Firebase Email/Password mapped cleanly from "admin"
       const fbRes = await trySilentFirebaseEmailLogin(trimmedUser, password);
+      if (fbRes.needsEmailVerification) {
+        setPassword("");
+        setNeedsEmailVerification(true);
+        return;
+      }
       if (!fbRes.ok) {
         throw new Error(
           fbRes.errorMessage || "Tên đăng nhập hoặc mật khẩu chưa chính xác."
@@ -347,10 +491,15 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         return;
       }
 
+      setNeedsEmailVerification(false);
+      setVerificationEmailSent(false);
+      onFirebaseUserReloaded();
+
       const passwordLinked = Boolean(
         cred.user.providerData?.some((p) => p.providerId === "password")
       );
       if (!passwordLinked) {
+        setShowCloudSyncOptions(true);
         setLinkNotice(
           "Đã kết nối Cloud Firebase! Bạn có thể lưu mật khẩu bên dưới nếu muốn đồng bộ lên các bản tĩnh."
         );
@@ -461,6 +610,112 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             <div className="py-8 flex items-center justify-center gap-2.5 text-[13px] text-[#8C8275]">
               <Loader2 className="w-4 h-4 animate-spin text-[#8A6B49]" />
               <span>Đang kiểm tra...</span>
+            </div>
+          ) : showVerificationStep ? (
+            <div className="space-y-4">
+              <div className="border border-[#8A6B49]/40 bg-[#FAF9F6] p-4 space-y-2">
+                <div className="flex items-center gap-2 text-[#1C1B19] text-[13px] font-medium">
+                  <Mail className="w-4 h-4 text-[#8A6B49]" />
+                  <span>Xác minh email quản trị (1 lần duy nhất)</span>
+                </div>
+                <p className="text-[12px] text-[#8C8275] leading-relaxed">
+                  Mật khẩu <strong className="text-[#1C1B19]">admin</strong> đã
+                  khớp trên Firebase! Tuy nhiên tài khoản{" "}
+                  <strong className="text-[#1C1B19]">{ADMIN_EMAIL}</strong>{" "}
+                  chưa bấm xác minh email nên hệ thống chưa mở quyền ghi dữ liệu
+                  đa thiết bị. Chỉ cần xác minh 1 lần, từ sau đăng nhập{" "}
+                  <code className="bg-white border border-[#E2DDD5] px-1">
+                    admin
+                  </code>{" "}
+                  ở mọi nơi đều vào thẳng.
+                </p>
+              </div>
+
+              <div className="space-y-2.5">
+                <button
+                  type="button"
+                  onClick={handleSendVerificationEmail}
+                  disabled={isSendingVerifyEmail}
+                  className="w-full min-h-[44px] px-4 bg-[#1C1B19] hover:bg-[#8A6B49] disabled:opacity-50 text-white text-[11px] font-medium tracking-[0.14em] uppercase inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                >
+                  {isSendingVerifyEmail ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <Mail className="w-4 h-4" />
+                  )}
+                  <span>
+                    {verificationEmailSent
+                      ? "Gửi lại email xác minh"
+                      : `Gửi link xác minh tới ${ADMIN_EMAIL}`}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleCheckVerificationNow}
+                  disabled={isCheckingVerification}
+                  className="w-full min-h-[44px] px-4 border border-[#8A6B49] bg-white hover:bg-[#8A6B49] hover:text-white text-[#8A6B49] disabled:opacity-50 text-[11px] font-medium tracking-[0.14em] uppercase inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                >
+                  {isCheckingVerification ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <RefreshCw className="w-4 h-4" />
+                  )}
+                  <span>Tôi đã bấm link xác minh — Kiểm tra ngay</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => handleGoogleAdminSignIn(false)}
+                  disabled={isGoogleLoading}
+                  className="w-full min-h-[42px] px-4 border border-[#E2DDD5] bg-[#FAF9F6] hover:border-[#1C1B19] text-[#1C1B19] disabled:opacity-50 text-[11px] font-medium tracking-[0.12em] uppercase inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                >
+                  {isGoogleLoading ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <ShieldCheck className="w-4 h-4 text-[#8A6B49]" />
+                  )}
+                  <span>Hoặc xác minh tức thì bằng Google (1 lần)</span>
+                </button>
+              </div>
+
+              {verificationNotice && (
+                <div className="border border-[#8A6B49]/40 bg-[#FAF9F6] p-3 flex items-start gap-2 text-[12px] text-[#1C1B19]">
+                  <CheckCircle2 className="w-4 h-4 text-[#8A6B49] shrink-0 mt-0.5" />
+                  <span className="leading-relaxed">{verificationNotice}</span>
+                </div>
+              )}
+
+              {errorMessage && (
+                <div className="border border-[#8B2E2E]/40 bg-[#FAF9F6] p-3 flex items-start gap-2 text-[12px] text-[#8B2E2E]">
+                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                  <span className="leading-relaxed">{errorMessage}</span>
+                </div>
+              )}
+
+              <div className="pt-2 flex flex-wrap items-center justify-between gap-2 border-t border-[#E2DDD5]">
+                <button
+                  type="button"
+                  onClick={async () => {
+                    setNeedsEmailVerification(false);
+                    setVerificationNotice("");
+                    setErrorMessage("");
+                    await onLogout();
+                  }}
+                  className="min-h-[40px] px-3 text-[11px] text-[#8B2E2E] hover:underline uppercase tracking-[0.12em] cursor-pointer"
+                >
+                  Đổi tài khoản
+                </button>
+                {adminToken && (
+                  <button
+                    type="button"
+                    onClick={() => onCloseRef.current()}
+                    className="min-h-[40px] px-4 border border-[#E2DDD5] hover:border-[#1C1B19] text-[#1C1B19] text-[11px] uppercase tracking-[0.12em] cursor-pointer"
+                  >
+                    Dùng tạm trên máy này
+                  </button>
+                )}
+              </div>
             </div>
           ) : isAuthenticated ? (
             <div className="space-y-4">
